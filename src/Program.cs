@@ -4,14 +4,14 @@ using System.Windows.Forms;
 using System.Reflection;
 #if WIDGET
 [assembly: AssemblyTitle("几格 · 桌面组件")]
-[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.0.2.0")]
 #else
 [assembly: AssemblyTitle("几格 · 电量探测")]
-[assembly: AssemblyVersion("1.0.1.0")]
+[assembly: AssemblyVersion("1.0.2.0")]
 #endif
 namespace JiGe {
     internal static class Program {
-        internal const string Version="1.0.1";
+        internal const string Version="1.0.2";
         [DllImport("user32.dll")] internal static extern bool SetProcessDPIAware();
         [STAThread] static void Main(string[] args) {
             SetProcessDPIAware();
@@ -34,4 +34,5 @@ namespace JiGe {
         }
     }
 }
+
 

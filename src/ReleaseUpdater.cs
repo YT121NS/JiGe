@@ -88,11 +88,13 @@ namespace JiGe {
   const long MaximumAsset=128L*1024*1024;
   readonly string repo; readonly IReleaseTransport transport; readonly Version current;
   internal bool Configured {get {return Regex.IsMatch(repo??"",@"^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$")&&!repo.EndsWith("/.")&&!repo.EndsWith("/..");}}
-  internal ReleaseUpdater():this(ApplicationPaths.Isolated?"":ReleaseRepository,Program.Version,new GitHubTransport()){}
+  internal ReleaseUpdater():this(ApplicationPaths.Isolated?"":ReleaseRepository,Program.Version,new StaticReleaseTransport()){}
   internal ReleaseUpdater(string repository,string version,IReleaseTransport transport){repo=repository;current=new Version(version);this.transport=transport;}
   static object Field(Dictionary<string,object> r,string name){object value;return r.TryGetValue(name,out value)?value:null;}
   internal UpdateRelease Check(){
    if(!Configured)return null;
+   var web=transport as IStaticReleaseTransport;
+   if(web!=null){string latest=web.LatestTag(repo);var version=new Version(latest.Substring(1));if(version<=current)return null;return web.Describe(repo,latest,version);}
    var json=new JavaScriptSerializer{MaxJsonLength=1024*1024}.DeserializeObject(transport.Metadata(new Uri("https://api.github.com/repos/"+repo+"/releases/latest"))) as Dictionary<string,object>;
    if(json==null)throw new InvalidDataException("发行信息异常");
    if(!Object.Equals(Field(json,"draft"),false)||!Object.Equals(Field(json,"prerelease"),false))return null;
@@ -137,3 +139,4 @@ namespace JiGe {
   }
  }
 }
+

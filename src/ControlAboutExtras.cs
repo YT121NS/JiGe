@@ -11,7 +11,7 @@ namespace JiGe {
             var changes=Button("更新日志",false);Place(release,changes,18,68,98,31);
             changes.Click+=delegate {
                 MessageBox.Show(this,"当前版本："+Program.Version+"\r\n\r\n"+
-                    "1.0.1：修复旧版 .NET Framework 默认 TLS 导致更新查询失败，增加 GitHub 查询限额提示与手动下载入口。\r\n"+
+                    "1.0.2：改用官方发布页及 SHA-256 校验文件检查更新，不再依赖匿名 REST 查询额度。\r\n"+"1.0.1：修复旧版 .NET Framework 默认 TLS 导致更新查询失败，增加 GitHub 查询限额提示与手动下载入口。\r\n"+
                     "1.0.0：界面边缘与字体优化，设备卡片、玻璃与迷你面板动效改进，七步新手引导，新增 GitHub 更新支持。\r\n"+
                     "0.9.1：新手教程、组件布局及设备分页，安装包支持。\r\n"+
                     "0.6.2：A+E 显示与交互、F1 本机适配、有线 Rainy75 单次读取。\r\n"+
@@ -56,3 +56,4 @@ namespace JiGe {
         }
     }
 }
+

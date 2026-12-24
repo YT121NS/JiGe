@@ -1,4 +1,4 @@
-﻿param(
+param(
  [ValidateSet('Ui','Payload','Installer')][string]$Mode='Ui',
  [Parameter(Mandatory=$true)][string]$OutputDirectory,
  [string]$RuntimeDirectory,
@@ -13,7 +13,7 @@ $csc=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 $assets=Join-Path $root 'assets'
 $common=@('/nologo','/codepage:65001','/optimize+','/platform:anycpu','/warnaserror+','/r:System.Web.Extensions.dll',"/win32icon:$assets\几格.ico","/resource:$assets\ThemeOak.png,JiGe.ThemeOak.png","/resource:$assets\ThemeInk.png,JiGe.ThemeInk.png")
 $files=@(Get-ChildItem -LiteralPath "$root\src" -Filter *.cs -File|ForEach-Object FullName)
-$payload=if($Mode -eq 'Ui'){$out}else{Join-Path $out 'payload-1.0.1-licensed'}
+$payload=if($Mode -eq 'Ui'){$out}else{Join-Path $out 'payload-1.0.2-licensed'}
 [void][IO.Directory]::CreateDirectory($payload)
 & $csc @common /main:JiGe.Program /target:winexe "/out:$payload\几格电量探测.exe" @files
 if($LASTEXITCODE){throw 'Control panel build failed'}
@@ -52,10 +52,10 @@ Copy-Item -LiteralPath "$readerWork\backend\batteryhub\jige-json.exe","$readerWo
 if($Mode -eq 'Installer'){
  if(!$InnoCompiler){throw 'Specify the path to Inno Setup 7.1.1 ISCC.exe. See BUILD.md.'}
  $iscc=(Resolve-Path -LiteralPath $InnoCompiler).Path
- Copy-Item -LiteralPath "$root\installer\JiGe-1.0.1.iss" -Destination "$out\JiGe-1.0.1.iss"
+ Copy-Item -LiteralPath "$root\installer\JiGe-1.0.2.iss" -Destination "$out\JiGe-1.0.2.iss"
  Copy-Item -LiteralPath "$root\assets" -Destination "$out\assets" -Recurse
  [void][IO.Directory]::CreateDirectory("$out\installer")
- & $iscc /Q /NI /DPayloadDir=payload-1.0.1-licensed "/O$out\installer" "$out\JiGe-1.0.1.iss"
+ & $iscc /Q /NI /DPayloadDir=payload-1.0.2-licensed "/O$out\installer" "$out\JiGe-1.0.2.iss"
  if($LASTEXITCODE){throw 'Installer build failed'}
- Get-FileHash -LiteralPath "$out\installer\JiGe-1.0.1-Setup-x64.exe" -Algorithm SHA256
+ Get-FileHash -LiteralPath "$out\installer\JiGe-1.0.2-Setup-x64.exe" -Algorithm SHA256
 }
