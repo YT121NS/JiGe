@@ -1,0 +1,55 @@
+{
+  "version": "2.0.1-beta.2",
+  "source": "https://github.com/wushuai0802/myfinder-device-battery/releases/tag/v2.0.1-beta.2",
+  "manifestSourceEntriesVerified": 237,
+  "integration": "selective; local guards retained; no local hardware validation",
+  "copiedSourceFiles": [
+    "families/__init__.py",
+    "providers/families.py",
+    "providers/airpods_ble.py",
+    "providers/blackshark_joybuds_ble.py",
+    "providers/saitek_rat9.py",
+    "providers/aula_keyboard.py",
+    "providers/atk_nearlink.py",
+    "providers/mchose_k99v3.py",
+    "providers/aula_f87v2c.py",
+    "providers/corsair.py",
+    "providers/dareu.py",
+    "providers/ikf_headset.py",
+    "providers/machenike_iton.py",
+    "providers/razer.py",
+    "providers/vgn_siren_v2.py",
+    "providers/driver_queries.py",
+    "providers/fa6x_passive.py",
+    "families/builtin/asus_rog_keyboard.json",
+    "families/builtin/dareu_jm_24g.json",
+    "families/builtin/misiom_aries_pro.json",
+    "families/builtin/razer_blackshark_v3.json",
+    "families/builtin/razer_blackshark_v3_pro_xbox_rx.json",
+    "families/builtin/razer_blackshark_v3_wired.json",
+    "families/builtin/xiberia_actions_4801.json"
+  ],
+  "partialSources": [
+    "topology.py",
+    "providers/pulsar.py"
+  ],
+  "retainedLocalGuards": [
+    "hid_guard.py Rainy75 deny list",
+    "providers/hidlist.py",
+    "server.py F1 and guarded provider contract"
+  ],
+  "deferred": [
+    "pmo_keyboard",
+    "mchose",
+    "sony_inzone_h9",
+    "gamesir",
+    "sony_gamepad",
+    "hyperx_flight_s",
+    "asus",
+    "asus_omni",
+    "valkyrie",
+    "gwolves",
+    "akko_yzw",
+    "VGN voltage curve"
+  ]
+}

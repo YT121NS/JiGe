@@ -1,0 +1,8 @@
+{
+  "schema": 1,
+  "profiles": [
+    {"id":"xiberia-k03s-c001","vendorId":14073,"productId":49153,"productString":"XIBERIA K03S Wireless 7.1","family":"xiberia_k03s_c001","product":"XIBERIA K03S"},
+    {"id":"xiberia-k03s-f016","vendorId":14073,"productId":61462,"productString":"XIBERIA K03S","family":"xiberia","product":"XIBERIA K03S"}
+  ]
+}
+

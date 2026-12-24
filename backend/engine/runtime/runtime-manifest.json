@@ -1,0 +1,188 @@
+{
+    "schema":  1,
+    "dependencyLockSha256":  "a1a10fb6d95de59eda817d4dcaf114d3090c27c99cebdad820b8861dfe94b168",
+    "python":  "3.14.8",
+    "hidapi":  "0.15.0",
+    "slimmed":  true,
+    "removedBinaries":  [
+                            "libcrypto-3.dll",
+                            "libssl-3.dll",
+                            "_ssl.pyd",
+                            "_hashlib.pyd",
+                            "sqlite3.dll",
+                            "_sqlite3.pyd",
+                            "_zstd.pyd",
+                            "_lzma.pyd",
+                            "_bz2.pyd",
+                            "pyexpat.pyd",
+                            "_elementtree.pyd",
+                            "_decimal.pyd",
+                            "libtommath.dll",
+                            "_remote_debugging.pyd",
+                            "_multiprocessing.pyd",
+                            "_asyncio.pyd",
+                            "_overlapped.pyd",
+                            "winsound.pyd",
+                            "_zoneinfo.pyd",
+                            "_uuid.pyd"
+                        ],
+    "prunedStdlibPrefixes":  [
+                                 "unittest/",
+                                 "email/",
+                                 "http/",
+                                 "xml/",
+                                 "xmlrpc/",
+                                 "pydoc_data/",
+                                 "asyncio/",
+                                 "multiprocessing/",
+                                 "sqlite3/",
+                                 "urllib/",
+                                 "curses/",
+                                 "dbm/",
+                                 "ensurepip/",
+                                 "idlelib/",
+                                 "lib2to3/",
+                                 "tkinter/",
+                                 "turtledemo/",
+                                 "venv/",
+                                 "wsgiref/",
+                                 "zoneinfo/",
+                                 "compression/zstd/",
+                                 "compression/bz2/",
+                                 "compression/lzma/",
+                                 "html/",
+                                 "_pyrepl/"
+                             ],
+    "files":  [
+                  {
+                      "path":  "_ctypes.pyd",
+                      "length":  143072,
+                      "sha256":  "b96680c6bcad9e9403711ec0977866325e8e5aab93b56e83c3df6280ae72a82a"
+                  },
+                  {
+                      "path":  "_queue.pyd",
+                      "length":  36576,
+                      "sha256":  "1e2e1ede7eeaf30a80ece546420dec67a02716e25d3a7c638e4deb0c21e973a1"
+                  },
+                  {
+                      "path":  "_socket.pyd",
+                      "length":  87776,
+                      "sha256":  "18a77c4e1f4a71ca60b9dbbba809e98cd324f3e1470d091689b87754a8c65588"
+                  },
+                  {
+                      "path":  "_wmi.pyd",
+                      "length":  40160,
+                      "sha256":  "5366924c1c96d9c9f82f95967fbf73244d4b4930f39103d7e7ba2b01046e0a46"
+                  },
+                  {
+                      "path":  "hid.cp314-win_amd64.pyd",
+                      "length":  111616,
+                      "sha256":  "64e5d73b1725fffd8da86c004b9fae332fd64cab8de0336979d6645ff5b7c11f"
+                  },
+                  {
+                      "path":  "hidapi-0.15.0.dist-info/licenses/LICENSE.txt",
+                      "length":  571,
+                      "sha256":  "c6cc9afd94b596557fccbde465d4d8a3d02f5a109a6f1f6b396f416977d02e1e"
+                  },
+                  {
+                      "path":  "hidapi-0.15.0.dist-info/licenses/LICENSE-bsd.txt",
+                      "length":  1543,
+                      "sha256":  "dc15d6ced1b80b69c7a2cdacd64e82c8e3d122b01085f6d13513d9a6bd3a8ef1"
+                  },
+                  {
+                      "path":  "hidapi-0.15.0.dist-info/licenses/LICENSE-gpl3.txt",
+                      "length":  35821,
+                      "sha256":  "0b383d5a63da644f628d99c33976ea6487ed89aaa59f0b3257992deac1171e6b"
+                  },
+                  {
+                      "path":  "hidapi-0.15.0.dist-info/licenses/LICENSE-orig.txt",
+                      "length":  90,
+                      "sha256":  "a23996ef783cec2b5329da80899078bed76cf753f22a0381b75026eb36bab65d"
+                  },
+                  {
+                      "path":  "hidapi-0.15.0.dist-info/METADATA",
+                      "length":  3847,
+                      "sha256":  "c8e97b79f9c0b2805941fa9cfc2b62760316bce0e55d88dc13f6e942b910b3c6"
+                  },
+                  {
+                      "path":  "hidapi-0.15.0.dist-info/RECORD",
+                      "length":  796,
+                      "sha256":  "43934c1124487e91ccaed50e154be52a2a0bc4b2b2f595c91a0a0db3528d0cec"
+                  },
+                  {
+                      "path":  "hidapi-0.15.0.dist-info/top_level.txt",
+                      "length":  4,
+                      "sha256":  "6d7c58dcd660932a2661f48478dd83e4057c5c5efd4cd1ff1f95a49c65262ce8"
+                  },
+                  {
+                      "path":  "hidapi-0.15.0.dist-info/WHEEL",
+                      "length":  101,
+                      "sha256":  "ee4e96732e7cf222587b995fe4ad3de4d2e0faea014e713e4fc78727dd86e3fe"
+                  },
+                  {
+                      "path":  "libffi-8.dll",
+                      "length":  39696,
+                      "sha256":  "eff52743773eb550fcc6ce3efc37c85724502233b6b002a35496d828bd7b280a"
+                  },
+                  {
+                      "path":  "LICENSE.txt",
+                      "length":  35407,
+                      "sha256":  "935cf13e19f8c31b497d20b05d73623431a226b230c3599bc30fa3348979bc68"
+                  },
+                  {
+                      "path":  "python.cat",
+                      "length":  601161,
+                      "sha256":  "8d723cf908852e0ae02d6ad4451a0214ce7c7a09aa6d9a4a7fc48024583f8494"
+                  },
+                  {
+                      "path":  "python.exe",
+                      "length":  106208,
+                      "sha256":  "434b361fe0c5960d404974feed493db47f2603a1ace2574312104fbed0182c6f"
+                  },
+                  {
+                      "path":  "python3.dll",
+                      "length":  73952,
+                      "sha256":  "f9acdbcf3383a52353f8d7db3cbda3d3701b1cf7ac3053985fdac766c29e7808"
+                  },
+                  {
+                      "path":  "python314._pth",
+                      "length":  22,
+                      "sha256":  "10d93ad1f810bd377d879c439462e352c78b973960bdefd35c6dbe3a47360e9b"
+                  },
+                  {
+                      "path":  "python314.dll",
+                      "length":  6792928,
+                      "sha256":  "854fe7549eb4b2ac478935a38ae2ca1b774c6fdc3d87f0263fbd697ff86d7149"
+                  },
+                  {
+                      "path":  "python314.zip",
+                      "length":  2606669,
+                      "sha256":  "a6465c984c448193f1cb2f13731e3a1ea4f2886e874aacb86112e087e3c78bf2"
+                  },
+                  {
+                      "path":  "pythonw.exe",
+                      "length":  104672,
+                      "sha256":  "4e24680bce514188c85ae91323691dcb0364990da0d6319558519e50cbb5a43c"
+                  },
+                  {
+                      "path":  "select.pyd",
+                      "length":  33504,
+                      "sha256":  "a341519a00befc3b86dfddf5938915fed52ded1ad5aab518c57d0b3c8969e835"
+                  },
+                  {
+                      "path":  "unicodedata.pyd",
+                      "length":  758496,
+                      "sha256":  "0527fee5192ab4567451d1296533600661571f6ebf9e8f4e0f60b63a4a4fd2e8"
+                  },
+                  {
+                      "path":  "vcruntime140.dll",
+                      "length":  178616,
+                      "sha256":  "d1f4225df2cd877dbf130d5668a021dce3f94118455ff5ec952061c30afc9ce7"
+                  },
+                  {
+                      "path":  "vcruntime140_1.dll",
+                      "length":  50112,
+                      "sha256":  "a7146c08f89fe5b04541ab507cdb59ff7b44534d4ba3c668a426c6450a03434e"
+                  }
+              ]
+}
