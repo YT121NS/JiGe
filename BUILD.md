@@ -1,6 +1,6 @@
-# Build JiGe 1.0.0 — Windows
+# Build JiGe 1.0.1 — Windows
 
-The source is the corresponding source for the JiGe 1.0.0 R5 application. The application source, UI textures and icon are included; third-party source, licenses, dependency download digests, and the installer definition are retained. Do **not** assume a rebuilt EXE is byte-for-byte reproducible (legacy C# compiler PE timestamps/assembly identifiers, Rust toolchain, and installer compression metadata can vary).
+The source is the corresponding source for the JiGe 1.0.1 application. The application source, UI textures and icon are included; third-party source, licenses, dependency download digests, and the installer definition are retained. Do **not** assume a rebuilt EXE is byte-for-byte reproducible (legacy C# compiler PE timestamps/assembly identifiers, Rust toolchain, and installer compression metadata can vary).
 
 ## UI-only build (no hardware, no installation)
 
@@ -22,7 +22,7 @@ BatteryHub 2.9.0 CLI is built from the full corresponding Rust source under back
 .\build.ps1 -Mode Payload -OutputDirectory .\build-output\payload -RuntimeDirectory 'path-to-verified-runtime-folder'
 ```
 
-For the installer use Inno Setup 7.1.1 from the [official website](https://jrsoftware.org/isdl.php), and verify the compiler executable signature before running it. The exact installer source is [installer/JiGe-1.0.0.iss](installer/JiGe-1.0.0.iss); it uses the included assets and explicit payload folder.
+For the installer use Inno Setup 7.1.1 from the [official website](https://jrsoftware.org/isdl.php), and verify the compiler executable signature before running it. The exact installer source is [installer/JiGe-1.0.1.iss](installer/JiGe-1.0.1.iss); it uses the included assets and explicit payload folder.
 
 ```powershell
 .\build.ps1 -Mode Installer -OutputDirectory .\build-output\installer -RuntimeDirectory 'path-to-verified-runtime-folder' -InnoCompiler 'path-to-ISCC.exe'

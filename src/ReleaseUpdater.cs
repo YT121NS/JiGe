@@ -16,17 +16,55 @@ namespace JiGe {
   string Metadata(Uri address);
   void Download(Uri address,Stream destination,long limit);
  }
+ internal sealed class ReleaseRateLimitException:IOException {
+  internal readonly DateTime RetryAfterUtc;
+  internal ReleaseRateLimitException(DateTime retryAfterUtc):base("GitHub update query rate limit"){RetryAfterUtc=retryAfterUtc;}
+  internal string UserMessage {get {return "GitHub 查询受限，"+RetryAfterUtc.ToLocalTime().ToString("MM-dd HH:mm")+" 后重试";}}
+ }
  internal sealed class GitHubTransport:IReleaseTransport {
+  // The legacy .NET Framework target otherwise defaults to SSL3/TLS1.0 on
+  // some supported Windows hosts. Use modern TLS before any updater requests.
+  // This is process-local; no registry, proxy or certificate validation change.
+  static GitHubTransport(){ServicePointManager.SecurityProtocol=SecurityProtocolType.Tls12;}
+  static readonly object LimitGate=new object();
+  static DateTime? retryNotBefore;
+  internal static DateTime? RateLimitUntil(int status,WebHeaderCollection headers,DateTime now){
+   if(headers==null)return status==429?(DateTime?)now.AddMinutes(1):null;
+   var remain=headers["X-RateLimit-Remaining"];var retryHeader=headers["Retry-After"];
+   if(status!=429&&!(status==403&&(remain=="0"||!String.IsNullOrWhiteSpace(retryHeader))))return null;
+   DateTime? result=null;long unix;
+   if(Int64.TryParse(headers["X-RateLimit-Reset"],out unix)){
+    try {var reset=new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc).AddSeconds(unix);if(reset>now)result=reset;}
+    catch(ArgumentOutOfRangeException){}
+   }
+   long seconds;DateTimeOffset retryDate;DateTime? retry=null;
+   if(Int64.TryParse(retryHeader,out seconds)&&seconds>=0){try{retry=now.AddSeconds(seconds);}catch(ArgumentOutOfRangeException){}}
+   else if(DateTimeOffset.TryParse(retryHeader,out retryDate))retry=retryDate.UtcDateTime;
+   if(retry.HasValue&&(!result.HasValue||retry.Value>result.Value))result=retry;
+   if(!result.HasValue||result.Value<=now)result=now.AddMinutes(1);
+   return result;
+  }
+  internal static void RememberRateLimit(DateTime until){lock(LimitGate){if(!retryNotBefore.HasValue||retryNotBefore.Value<until)retryNotBefore=until;}}
+  internal static void CheckRateLimit(DateTime now){lock(LimitGate){if(retryNotBefore.HasValue&&retryNotBefore.Value>now)throw new ReleaseRateLimitException(retryNotBefore.Value);retryNotBefore=null;}}
   static bool Trusted(Uri u,bool metadata) {
    if(u==null || !u.IsAbsoluteUri || u.Scheme!="https" || !u.IsDefaultPort || !String.IsNullOrEmpty(u.UserInfo))return false;
    return metadata?u.Host=="api.github.com":u.Host=="github.com"||u.Host=="release-assets.githubusercontent.com"||u.Host=="objects.githubusercontent.com";
   }
   static void Read(Uri u,bool metadata,Stream output,long limit) {
+   if(metadata)CheckRateLimit(DateTime.UtcNow);
    for(int n=0;n<6;n++){
     if(!Trusted(u,metadata))throw new InvalidDataException("更新地址不可信");
     var request=(HttpWebRequest)WebRequest.Create(u);
     request.AllowAutoRedirect=false; request.UserAgent="JiGe-Release-Updater";request.Accept=metadata?"application/vnd.github+json":"application/octet-stream";request.Timeout=10000;request.ReadWriteTimeout=10000;
-    using(var response=(HttpWebResponse)request.GetResponse()){
+    HttpWebResponse response;
+    try{response=(HttpWebResponse)request.GetResponse();}
+    catch(WebException ex){
+     using(var failed=ex.Response as HttpWebResponse){
+      if(metadata&&failed!=null){var until=RateLimitUntil((int)failed.StatusCode,failed.Headers,DateTime.UtcNow);if(until.HasValue){RememberRateLimit(until.Value);throw new ReleaseRateLimitException(until.Value);}}
+     }
+     throw;
+    }
+    using(response){
      int code=(int)response.StatusCode;
      if(code>=300 && code<400){u=new Uri(u,response.Headers["Location"]);continue;}
      if(code!=200 || response.ContentLength>limit)throw new InvalidDataException("更新文件大小异常");

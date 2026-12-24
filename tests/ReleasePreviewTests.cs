@@ -17,9 +17,9 @@ namespace JiGe {
    public void Dispose(){}
   }
   sealed class Fake:IReleaseTransport {
-   public string Tag="v1.1.0", Host="https://github.com/YT121NS/JiGe", Digest;public bool Fail, Pre; public int Meta, Downloads;public byte[] Bytes=Encoding.UTF8.GetBytes("LOCAL NONEXECUTABLE RELEASE FIXTURE");
+   public string Tag="v1.1.0", Host="https://github.com/YT121NS/JiGe", Digest;public bool Fail, Pre, Rate; public int Meta, Downloads;public byte[] Bytes=Encoding.UTF8.GetBytes("LOCAL NONEXECUTABLE RELEASE FIXTURE");
    public Fake(){using(var h=SHA256.Create())Digest=BitConverter.ToString(h.ComputeHash(Bytes)).Replace("-","").ToLowerInvariant();}
-   public string Metadata(Uri url){Meta++;if(Fail)throw new IOException("fixture timeout");Check(url.AbsoluteUri=="https://api.github.com/repos/YT121NS/JiGe/releases/latest","fixed API endpoint");
+   public string Metadata(Uri url){Meta++;if(Rate)throw new ReleaseRateLimitException(DateTime.UtcNow.AddMinutes(2));if(Fail)throw new IOException("fixture timeout");Check(url.AbsoluteUri=="https://api.github.com/repos/YT121NS/JiGe/releases/latest","fixed API endpoint");
     var name="JiGe-"+Tag.TrimStart('v')+"-Setup-x64.exe";
     return "{\"tag_name\":\""+Tag+"\",\"draft\":false,\"prerelease\":"+Pre.ToString().ToLowerInvariant()+",\"assets\":[{\"name\":\""+name+"\",\"state\":\"uploaded\",\"digest\":\"sha256:"+Digest+"\",\"browser_download_url\":\""+Host+"/releases/download/"+Tag+"/"+name+"\",\"size\":"+Bytes.Length+"}]}";
    }
@@ -38,9 +38,21 @@ namespace JiGe {
   [STAThread]static int Main(string[] args){try{
    Program.SetProcessDPIAware();Application.EnableVisualStyles();Application.SetCompatibleTextRenderingDefault(false);
    SynchronizationContext.SetSynchronizationContext(new WindowsFormsSynchronizationContext());
-   var fake=new Fake();var source=new ReleaseUpdater("YT121NS/JiGe","1.0.0",fake);var blank=new ReleaseUpdater("","1.0.0",fake);
+   var now=new DateTime(2026,12,24,10,0,0,DateTimeKind.Utc);
+   var headers=new System.Net.WebHeaderCollection();headers["X-RateLimit-Remaining"]="0";headers["X-RateLimit-Reset"]=((long)(now.AddMinutes(3)-new DateTime(1970,1,1,0,0,0,DateTimeKind.Utc)).TotalSeconds).ToString();
+   Check(GitHubTransport.RateLimitUntil(403,headers,now)==now.AddMinutes(3),"respect primary rate-limit reset");
+   Check(System.Net.ServicePointManager.SecurityProtocol==System.Net.SecurityProtocolType.Tls12,"production transport modern TLS only");
+   headers["Retry-After"]="400";Check(GitHubTransport.RateLimitUntil(403,headers,now)==now.AddSeconds(400),"later Retry-After respected");
+   Check(GitHubTransport.RateLimitUntil(401,headers,now)==null,"ordinary access errors not mistaken for rate limiting");
+   var fallback=new System.Net.WebHeaderCollection();Check(GitHubTransport.RateLimitUntil(429,fallback,now)==now.AddMinutes(1),"fallback waits for metadata limit");
+   Check(GitHubTransport.RateLimitUntil(403,fallback,now)==null,"general 403 not mislabeled as exhausted API quota");
+   GitHubTransport.RememberRateLimit(now.AddSeconds(60));
+   bool blocked=false;try{GitHubTransport.CheckRateLimit(now);}catch(ReleaseRateLimitException ex){blocked=ex.RetryAfterUtc==now.AddSeconds(60);}
+   Check(blocked,"no another metadata request before server reset");
+   GitHubTransport.CheckRateLimit(now.AddSeconds(61));Check(true,"server reset allows retry");
+   var fake=new Fake();var source=new ReleaseUpdater("YT121NS/JiGe","1.0.1",fake);var blank=new ReleaseUpdater("","1.0.1",fake);
    Check(ReleaseUpdater.ReleaseRepository=="YT121NS/JiGe","reviewed repo exact owner/name");Check(!new ReleaseUpdater().Configured,"isolated candidate default never reaches repository");Check(blank.Check()==null&&fake.Meta==0,"unconfigured never calls network");Check(source.Check().Version==new Version("1.1.0"),"stable newer release");
-   fake.Tag="v1.0.0";Check(source.Check()==null,"equal version ignored");fake.Tag="v0.9.0";Check(source.Check()==null,"old version ignored");fake.Tag="v1.1.0";fake.Pre=true;Check(source.Check()==null,"prerelease ignored"); fake.Pre=false;
+   fake.Tag="v1.0.1";Check(source.Check()==null,"equal version ignored");fake.Tag="v1.0.0";Check(source.Check()==null,"prior public version ignored");fake.Tag="v0.9.0";Check(source.Check()==null,"old version ignored");fake.Tag="v1.1.0";fake.Pre=true;Check(source.Check()==null,"prerelease ignored"); fake.Pre=false;
    var trusted=typeof(GitHubTransport).GetMethod("Trusted",System.Reflection.BindingFlags.Static|System.Reflection.BindingFlags.NonPublic);Func<string,bool,bool> allowed=(u,m)=>(bool)trusted.Invoke(null,new object[]{new Uri(u),m}); Check(allowed("https://api.github.com/repos/YT121NS/JiGe/releases/latest",true),"metadata HTTPS API allowed");Check(allowed("https://github.com/YT121NS/JiGe/releases/download/v1.1.0/JiGe-1.1.0-Setup-x64.exe",false)&&allowed("https://release-assets.githubusercontent.com/a",false),"release HTTPS hosts allowed");Check(!allowed("http://api.github.com/repos/YT121NS/JiGe/releases/latest",true)&&!allowed("https://api.github.com:444/a",true)&&!allowed("https://api.github.com.evil.test/a",true)&&!allowed("https://user@github.com/a",false),"HTTP, non-default-port, lookalike and userinfo rejected");fake.Host="https://github.com/other/JiGe";Throws(()=>source.Check(),"same host different repository rejected");fake.Host="https://example.com";Throws(()=>source.Check(),"foreign origin rejected");fake.Host="https://github.com/YT121NS/JiGe";
    string previous=fake.Digest;fake.Digest="";Throws(()=>source.Check(),"missing digest rejected");fake.Digest=previous;
    var release=source.Check();fake.Bytes[0]^=1;Throws(()=>source.Fetch(release,Path.Combine(args[0],"tampered")),"tampered bytes rejected");fake.Bytes[0]^=1;
@@ -57,7 +69,10 @@ namespace JiGe {
     p.UpdateInstalled=()=>true;string approved=null;p.InstallApproved=path=>approved=path;
     Btn(p,"检查更新").PerformClick();Pump(200);Btn(p,"立即更新").PerformClick();Pump(500);Check(fake.Downloads==before+1&&approved!=null,"explicit click downloads verified fixture");ReleaseUpdater.Verify(release,approved);Shot(p,Path.Combine(args[0],"04-verified.png"));
     File.Delete(approved);Directory.Delete(Path.GetDirectoryName(approved));
-    fake.Fail=true;Btn(p,"检查更新").PerformClick();Pump(300);Check(All(p).OfType<Label>().Any(c=>c.Text.Contains("检查失败")),"failed check visible");Shot(p,Path.Combine(args[0],"05-failed.png"));p.Hide();
+    fake.Fail=true;Btn(p,"检查更新").PerformClick();Pump(300);Check(All(p).OfType<Label>().Any(c=>c.Text.Contains("检查失败")),"failed check visible");Check(Btn(p,"打开发布页").Visible,"generic failure exposes official manual fallback");Shot(p,Path.Combine(args[0],"05-failed.png"));
+    fake.Fail=false;fake.Rate=true;Btn(p,"检查更新").PerformClick();Pump(300);Check(All(p).OfType<Label>().Any(c=>c.Text.Contains("GitHub 查询受限")&&c.Text.Contains("后重试")),"rate limit time is visible");
+    Check(Btn(p,"打开发布页").Visible&&!Btn(p,"稍后").Visible&&fake.Downloads==before+1,"rate limit does not download or auto-open browser");Shot(p,Path.Combine(args[0],"07-rate-limit.png"));
+    fake.Rate=false;Btn(p,"检查更新").PerformClick();Pump(300);Check(Btn(p,"立即更新").Visible&&Btn(p,"稍后").Visible,"normal new-release UI recovers after rate limit");p.Hide();
    }
    Check(!ReleaseUpdater.Installed(AppDomain.CurrentDomain.BaseDirectory),"candidate directory recognized as portable");
    Console.WriteLine("PASS TOTAL "+pass);return 0;

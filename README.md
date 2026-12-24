@@ -130,7 +130,7 @@
 
 ## 安装与首次使用
 
-1. 在 [GitHub Releases](https://github.com/YT121NS/JiGe/releases) 下载 Windows x64 安装包 `JiGe-1.0.0-Setup-x64.exe`。
+1. 在 [GitHub Releases](https://github.com/YT121NS/JiGe/releases) 下载 Windows x64 安装包 `JiGe-1.0.1-Setup-x64.exe`。
 2. 安装前核对版本及发布页 SHA-256 校验值。如需更换安装目录，可在安装向导中选择。
 3. 正常退出其他旧版本，再运行安装包。安装完成后打开几格。
 4. 跟随七步新手指引，设置桌面显示、布局、主题和边缘收起。
@@ -144,11 +144,11 @@
 > PowerShell 校验：
 >
 > ```powershell
-> Get-FileHash .\JiGe-1.0.0-Setup-x64.exe -Algorithm SHA256
+> Get-FileHash .\JiGe-1.0.1-Setup-x64.exe -Algorithm SHA256
 > ```
 >
-> 当前 1.0.0 正式安装包 SHA-256（以最终 Releases 的校验值为准）：
-> `9DF8FD203C16155443DBCAC9C60CA8AC979A13F5F6DB09093DE8E117EF19193A`
+> 当前 1.0.1 正式安装包 SHA-256（以最终 Releases 的校验值为准）：
+> `F226DA51D41FC39EE6C5D69FCECDA1DB8A96DE70BA2345E0EB16DFF0F93A5254`
 
 ## 软件更新
 
@@ -156,7 +156,7 @@
 
 也可主动打开「关于几格」→「检查更新」，选择「立即更新」或「稍后」。确认下载后，几格会核对下载文件的大小和 SHA-256；安装版需再次确认退出并打开安装向导，解压版只下载安装包。不会静默强制安装。
 
-已通过隔离环境升级与更新文件校验测试；真实联网更新须待 GitHub 稳定版公开后验证。
+1.0.1 修复部分 Windows 上旧版 .NET Framework 的 TLS 连接问题；GitHub 匿名查询限流时提示可重试时间，并提供打开官方发布页的入口。已通过隔离升级与更新校验，修复代码也已实测从公开 GitHub 稳定发行下载并核对安装包；共享网络的匿名接口额度仍可能限制检查。若已安装 1.0.0 且无法检查更新，请先从官方 Releases 手动下载并安装 1.0.1，再使用内置检查更新。
 
 ## 反馈与贡献
 

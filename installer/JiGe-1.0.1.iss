@@ -1,4 +1,4 @@
-﻿; JiGe 1.0.0 public release candidate. Installer performs no network requests.
+﻿; JiGe 1.0.1 public release candidate. Installer performs no network requests.
 #ifndef PayloadDir
   #define PayloadDir "payload-r4-licensed"
 #endif
@@ -7,13 +7,13 @@
 #else
   #define AppName "几格"
 #endif
-#define AppVersion "1.0.0"
+#define AppVersion "1.0.1"
 #define WidgetExe "几格桌面组件.exe"
 #define PanelExe "几格电量探测.exe"
 #ifdef Fixture
-  #define BuildName "JiGe-1.0.0-Setup-x64-FIXTURE"
+  #define BuildName "JiGe-1.0.1-Setup-x64-FIXTURE"
 #else
-  #define BuildName "JiGe-1.0.0-Setup-x64"
+  #define BuildName "JiGe-1.0.1-Setup-x64"
 #endif
 
 [Setup]
@@ -36,7 +36,7 @@ AppName={#AppName}
 AppVersion={#AppVersion}
 AppVerName={#AppName} {#AppVersion}
 AppPublisher=几格
-VersionInfoVersion=1.0.0.0
+VersionInfoVersion=1.0.1.0
 VersionInfoCompany=几格
 VersionInfoDescription=几格安装程序
 VersionInfoProductName=几格

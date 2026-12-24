@@ -10,7 +10,7 @@ namespace JiGe {
   internal Func<bool> UpdateInstalled {get;set;}
   internal Func<bool> UpdateGame {get;set;}
   internal UpdateRelease PendingUpdate;
-  bool updateBusy;
+  bool updateBusy,manualUpdateFallback;
   string updateStatus;
   Button updateNow,updateLater,updateCheck;
   Label updateState;
@@ -21,7 +21,9 @@ namespace JiGe {
    if(updateState==null||updateState.IsDisposed)return;
    updateState.Text=updateStatus??(Source.Configured?"可检查最新正式版本":"未配置更新源");
    updateCheck.Enabled=!updateBusy;
-   updateNow.Visible=updateLater.Visible=PendingUpdate!=null;
+   updateNow.Text=manualUpdateFallback?"打开发布页":"立即更新";
+   updateNow.Visible=PendingUpdate!=null||manualUpdateFallback;
+   updateLater.Visible=PendingUpdate!=null&&!manualUpdateFallback;
    updateNow.Enabled=updateLater.Enabled=!updateBusy;
   }
   internal void BuildUpdateCard(Panel card){
@@ -33,16 +35,17 @@ namespace JiGe {
    Action fit=()=>updateState.Width=Math.Max(P(120),card.Width-P(152));
    card.Resize+=delegate{fit();};fit();
    updateCheck.Click+=async delegate{await CheckForUpdate();};
-   updateLater.Click+=delegate{PendingUpdate=null;updateStatus="已稍后提醒，可手动检查更新";RefreshUpdateControls();};
-   updateNow.Click+=async delegate{await DownloadApprovedUpdate();};
+   updateLater.Click+=delegate{PendingUpdate=null;manualUpdateFallback=false;updateStatus="已稍后提醒，可手动检查更新";RefreshUpdateControls();};
+   updateNow.Click+=async delegate{if(manualUpdateFallback){Launch("https://github.com/YT121NS/JiGe/releases",null);return;}await DownloadApprovedUpdate();};
    RefreshUpdateControls();
   }
   internal async Task CheckForUpdate(){
    if(updateBusy)return;
    if(!Source.Configured){updateStatus="未配置更新源，未联网";RefreshUpdateControls();return;}
-   updateBusy=true;PendingUpdate=null;updateStatus="正在检查更新…";RefreshUpdateControls();
+   updateBusy=true;PendingUpdate=null;manualUpdateFallback=false;updateStatus="正在检查更新…";RefreshUpdateControls();
    try {PendingUpdate=await Task.Run(()=>Source.Check());updateStatus=PendingUpdate==null?"已是最新正式版本":"发现新版本 "+PendingUpdate.Version+(IsUpdateInstalled()?"":"（解压版：仅下载安装包）");}
-   catch(Exception){updateStatus="检查失败，请检查网络或稍后重试";}
+   catch(ReleaseRateLimitException ex){manualUpdateFallback=true;updateStatus=ex.UserMessage;}
+   catch(Exception){manualUpdateFallback=true;updateStatus="检查失败，请检查网络或稍后重试";}
    finally{updateBusy=false;RefreshUpdateControls();}
   }
   internal async Task DownloadApprovedUpdate(){
