@@ -6,16 +6,16 @@ namespace JiGe {
         internal const float Height=160f, RowPitch=128f;
         internal const int MaxPageDevices=6,MaxManagedDevices=12;
         internal readonly int Count, Columns, Rows;
-        internal readonly bool SingleLuxury;
+        internal readonly bool SingleLuxury,Star;
         internal readonly int[] RowCounts;
         internal readonly float Width, PanelHeight, Pitch, RowSpacing, DecorativeLane;
         internal WidgetUiLayout(int count,int mode,bool dense,bool showPercent=true,int gap=8,int theme=0) {
-            Count=Math.Max(0,Math.Min(12,count));
+            Count=Math.Max(0,Math.Min(12,count));Star=theme==13;
             SingleLuxury=Count==1&&ThemeCatalog.Luxury(theme);
             float adjustment=Math.Max(0,Math.Min(24,gap))-8;
-            Pitch=(dense?94:104)+adjustment;
+            Pitch=Star?75:(dense?94:104)+adjustment;
             if(ThemeCatalog.Ornamental(theme))Pitch=Math.Max(104,Pitch);
-            RowSpacing=(dense?116:RowPitch)+adjustment-(showPercent?0:27);
+            RowSpacing=Star?(showPercent?91:73):(dense?116:RowPitch)+adjustment-(showPercent?0:27);
             int cols=Count;
             if(Count>0) {
                 if(mode==1) cols=Count;
@@ -33,16 +33,16 @@ namespace JiGe {
             // Reserve an explicit horizontal separator band between rows, rather than a lateral ornament lane.
             if(verticalLuxury)RowSpacing=Math.Max(showPercent?150:114,RowSpacing+22);
             DecorativeLane=Count>0&&cols==1&&ThemeCatalog.Ornamental(theme)&&!SingleLuxury&&!verticalLuxury?32:0;
-            Width=Count==0?284:36+cols*Pitch+DecorativeLane;
+            Width=Count==0?284:Star?Math.Max(228,123+cols*Pitch):36+cols*Pitch+DecorativeLane;
             PanelHeight=Height+Math.Max(0,Rows-1)*RowSpacing-(Count>0 && !showPercent?27:0)+(SingleLuxury?14:0);
         }
         internal PointF At(int i) {
             if(i<0 || i>=Count) throw new ArgumentOutOfRangeException("i");
             int row=i/Columns;
-            return new PointF(18+(Columns-RowCounts[row])*Pitch/2+Pitch*(i%Columns+0.5f),row*RowSpacing+(SingleLuxury?17:0));
+            if(Star){int k=RowCounts[row];int center=108+(int)Math.Round((Width-108-14)*(i%Columns+.5)/k)+7; if(Columns>=3&&k==Columns)center=(int)(148+Pitch*(i%Columns));return new PointF(center,row*RowSpacing);} return new PointF(18+(Columns-RowCounts[row])*Pitch/2+Pitch*(i%Columns+0.5f),row*RowSpacing+(SingleLuxury?17:0));
         }
         internal static int PageCapacity(int requested,int mode,bool dense,float zoom,Size canvas,bool showPercent=true,int gap=8,int theme=0) {
-            int limit=Math.Max(1,Math.Min(MaxPageDevices,requested));
+            int limit=Math.Max(1,Math.Min(theme==13?4:MaxPageDevices,requested));
             while(limit>1) {
                 var layout=new WidgetUiLayout(limit,mode,dense,showPercent,gap,theme);
                 if (layout.Width*zoom<=canvas.Width && layout.PanelHeight*zoom<=canvas.Height) break;
@@ -77,7 +77,7 @@ namespace JiGe {
             case 9: return new WidgetPalette(ThemeCatalog.C(0xf0ffff),ThemeCatalog.C(0xb6d9dd),ThemeCatalog.C(0x1b6291),ThemeCatalog.C(0x123d60),ThemeCatalog.C(0x365e7e));
             case 10:return new WidgetPalette(ThemeCatalog.C(0x37363a),ThemeCatalog.C(0x030405),ThemeCatalog.C(0xd8b472),ThemeCatalog.C(0xffe1a3),ThemeCatalog.C(0xe4c382));
             case 11:return new WidgetPalette(ThemeCatalog.C(0xffe7ef),ThemeCatalog.C(0xffafbf),ThemeCatalog.C(0xfff5f5),ThemeCatalog.C(0x852f50),ThemeCatalog.C(0x9f4264));
-            case 12:return new WidgetPalette(ThemeCatalog.C(0x127858),ThemeCatalog.C(0x002c23),ThemeCatalog.C(0xbca76a),ThemeCatalog.C(0xfff5d1),ThemeCatalog.C(0xe8dba8));
+            case 13:return new WidgetPalette(ThemeCatalog.C(0x231144),ThemeCatalog.C(0x0d0826),ThemeCatalog.C(0xc780ff),ThemeCatalog.C(0xf9edff),ThemeCatalog.C(0xd9bbff));case 12:return new WidgetPalette(ThemeCatalog.C(0x127858),ThemeCatalog.C(0x002c23),ThemeCatalog.C(0xbca76a),ThemeCatalog.C(0xfff5d1),ThemeCatalog.C(0xe8dba8));
             default:return new WidgetPalette(Color.FromArgb(108,142,165),Color.FromArgb(36,58,75),Color.FromArgb(211,238,248),Color.WhiteSmoke,Color.FromArgb(204,228,238));
             }
         }

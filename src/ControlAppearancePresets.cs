@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -9,16 +9,21 @@ using System.Web.Script.Serialization;
 
 namespace JiGe {
     internal sealed class ControlAppearancePreset {
-        internal readonly string Id, Name;
+        internal readonly string Id, Name, Skin;
         internal readonly bool Official;
         internal readonly Dictionary<string,int> Values;
-        internal ControlAppearancePreset(string id,string name,bool official,Dictionary<string,int> values) {
+        internal ControlAppearancePreset(string id,string name,bool official,Dictionary<string,int> values,string skin="") {
+            Skin=skin;
             Id=id; Name=name; Official=official; Values=new Dictionary<string,int>(values,StringComparer.Ordinal);
         }
         internal WidgetUiPreferences ApplyTo(WidgetUiPreferences current) {
-            return WidgetUiPreferences.Decode(current.Encode()
+            var settings=WidgetUiPreferences.Decode(current.Encode()
+                .Where(line=>!Values.ContainsKey("theme")||!line.StartsWith("localSkin=",StringComparison.Ordinal))
                 .Where(line=>!Values.ContainsKey(line.Split('=')[0]))
                 .Concat(Values.Select(pair=>pair.Key+"="+pair.Value.ToString(CultureInfo.InvariantCulture))));
+            if(Skin.Length>0)settings.ResolveSkin(Skin,current.LocalSkin==null?current.WidgetTheme:current.LastBuiltin);
+            if(settings.LocalSkin!=null&&Values.ContainsKey("accent"))settings.Accent=Values["accent"];
+            return settings;
         }
     }
 
@@ -127,56 +132,62 @@ namespace JiGe {
             foreach(object row in rows) {
                 var dict=row as Dictionary<string,object>;
                 object style; bool valid;
-                if(dict==null || dict.Count!=3 || !dict.TryGetValue("appearance",out style)) return null;
+                if(dict==null || !(dict.Count==3||dict.Count==4&&dict.ContainsKey("localSkin")) || !dict.TryGetValue("appearance",out style)) return null;
                 string id=StringAt(dict,"id"), name=StringAt(dict,"name");
                 if(id==null || !Regex.IsMatch(id,@"\A[a-f0-9]{32}\z") || !NameOk(name) ||
                     !ids.Add(id) || !names.Add(name)) return null;
                 var values=ValidateStyle(style,out valid);
                 if(!valid) return null;
-                result.Add(new ControlAppearancePreset(id,name,false,values));
+                string skin=StringAt(dict,"localSkin")??"";
+                if(skin.Length>0&&!LocalThemes.ValidToken(skin))return null;
+                result.Add(new ControlAppearancePreset(id,name,false,values,skin));
             }
             return result;
         }
         bool Commit(List<ControlAppearancePreset> next) {
             if(!CanWrite || next.Count>MaxCustom) return false;
-            var payload=new { schema=1,kind=LibraryKind,presets=next.Select(p=>new {id=p.Id,name=p.Name,appearance=p.Values}).ToArray() };
+            var payload=new { schema=1,kind=LibraryKind,presets=next.Select(p=>new {id=p.Id,name=p.Name,appearance=p.Values,localSkin=p.Skin}).ToArray() };
             if(!WidgetUiPreferences.Write(file, Json().Serialize(payload))) return false;
             custom.Clear(); custom.AddRange(next); return true;
         }
         internal ControlAppearancePreset Add(string name,WidgetUiPreferences current) {
-            return AddStyle(name,Capture(current));
+            return AddStyle(name,Capture(current),current.SkinToken);
         }
-        ControlAppearancePreset AddStyle(string name,Dictionary<string,int> values) {
+        ControlAppearancePreset AddStyle(string name,Dictionary<string,int> values,string skin) {
             if(!NameOk(name) || Taken(name)) return null;
-            var item=new ControlAppearancePreset(Guid.NewGuid().ToString("N"),name,false,values);
+            var item=new ControlAppearancePreset(Guid.NewGuid().ToString("N"),name,false,values,skin);
             return Commit(custom.Concat(new[]{item}).ToList())?item:null;
         }
-        internal ControlAppearancePreset Duplicate(ControlAppearancePreset item,string name) { return AddStyle(name,item.Values); }
+        internal ControlAppearancePreset Duplicate(ControlAppearancePreset item,string name) { return AddStyle(name,item.Values,item.Skin); }
         internal bool Rename(ControlAppearancePreset item,string name) {
-            return !item.Official && NameOk(name) && !Taken(name,item.Id) && Change(item,name,item.Values);
+            return !item.Official && NameOk(name) && !Taken(name,item.Id) && Change(item,name,item.Values,item.Skin);
         }
         internal bool Update(ControlAppearancePreset item,WidgetUiPreferences current) {
-            return !item.Official && Change(item,item.Name,Capture(current));
+            return !item.Official && Change(item,item.Name,Capture(current),current.SkinToken);
         }
-        bool Change(ControlAppearancePreset item,string name,Dictionary<string,int> values) {
+        bool Change(ControlAppearancePreset item,string name,Dictionary<string,int> values,string skin) {
             if(!custom.Any(p=>p.Id==item.Id)) return false;
-            return Commit(custom.Select(p=>p.Id==item.Id?new ControlAppearancePreset(p.Id,name,false,values):p).ToList());
+            return Commit(custom.Select(p=>p.Id==item.Id?new ControlAppearancePreset(p.Id,name,false,values,skin):p).ToList());
         }
         internal bool Delete(ControlAppearancePreset item) {
             return !item.Official && custom.Any(p=>p.Id==item.Id) && Commit(custom.Where(p=>p.Id!=item.Id).ToList());
         }
         internal bool Export(ControlAppearancePreset item,string path) {
-            var payload=new {schema=1,kind=PresetKind,name=item.Name,appearance=item.Values};
+            var payload=new {schema=1,kind=PresetKind,name=item.Name,appearance=item.Values,localSkin=item.Skin};
             return WidgetUiPreferences.Write(path,Json().Serialize(payload));
         }
         internal bool ReadImport(string path,out string name,out WidgetUiPreferences style) {
             name=null; style=null;
             var data=ReadObject(path); object value;
-            if(!MatchEnvelope(data,PresetKind,4) || !data.TryGetValue("appearance",out value)) return false;
+            if(!(MatchEnvelope(data,PresetKind,4)||MatchEnvelope(data,PresetKind,5)&&data.ContainsKey("localSkin")) || !data.TryGetValue("appearance",out value)) return false;
             name=StringAt(data,"name"); bool valid;
             var fields=ValidateStyle(value,out valid);
             if(!NameOk(name) || !valid) return false;
+            string skin=StringAt(data,"localSkin")??"";
+            if(skin.Length>0&&!LocalThemes.ValidToken(skin))return false;
             style=WidgetUiPreferences.Decode(fields.Select(f=>f.Key+"="+f.Value.ToString(CultureInfo.InvariantCulture)));
+            style.ResolveSkin(skin,0);
+            if(style.LocalSkin!=null)style.Accent=fields["accent"];
             return true;
         }
         internal string FreeName(string name) {
@@ -188,5 +199,7 @@ namespace JiGe {
         }
     }
 }
+
+
 
 

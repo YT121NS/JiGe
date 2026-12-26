@@ -56,10 +56,10 @@ namespace JiGe {
             float finish=DockV2.EndpointBlend(q);
             Bitmap original=null;
             try {
-                if(DockV2.VisualProgress(q)<=.000001f)original=WidgetArt.Render(open.Width,open.Height,renderScale,ui.Opacity,tiles,0,"",null,ui,0,1,null,1,0,0,false,null,null,0,true,Color.Empty);
+                if(ui.WidgetTheme==13||DockV2.VisualProgress(q)<=.000001f)original=WidgetArt.Render(open.Width,open.Height,renderScale,ui.Opacity,tiles,0,"",null,ui,0,1,null,1,0,0,false,null,null,0,true,Color.Empty);
                 using(var g=Graphics.FromImage(bitmap)){
-                    var normal=new Rectangle(original==null?0:(w-original.Width)/2,original==null?0:(h-original.Height)/2,original==null?0:original.Width,original==null?0:original.Height);
-                    Widget.DrawDockComposition(g,new Rectangle(0,0,w,h),new SizeF(w/renderScale,h/renderScale),renderScale,ui,side,q,page,chosen,null,1,offsets,finish,normal,original,null,Color.Empty,0,open);
+                    var normal=new Rectangle(original==null?0:(w-original.Width)/2,original==null?0:(h-original.Height)/2,original==null?0:original.Width,original==null?0:original.Height);if(ui.WidgetTheme==13&&original!=null){normal.X=side==DockSide.Left?0:side==DockSide.Right?w-original.Width:normal.X;normal.Y=side==DockSide.Top?0:side==DockSide.Bottom?h-original.Height:normal.Y;}
+                    Widget.DrawDockComposition(g,new Rectangle(0,0,w,h),new SizeF(w/renderScale,h/renderScale),renderScale,ui,side,q,page,chosen,null,1,offsets,finish,normal,original,null,Color.Empty,0,open,opening:opening);
                 }
                 return bitmap;
             }catch{bitmap.Dispose();throw;}finally{if(original!=null)original.Dispose();}
@@ -92,25 +92,26 @@ namespace JiGe {
                 }
             }finally{g.Restore(state);}
         }
+        static void PixelComposite(Graphics g,Bitmap image,Rectangle source,RectangleF dest){var state=g.Save();try{g.CompositingMode=CompositingMode.SourceOver;g.InterpolationMode=InterpolationMode.NearestNeighbor;g.PixelOffsetMode=PixelOffsetMode.Half;g.DrawImage(image,dest,source,GraphicsUnit.Pixel);}finally{g.Restore(state);}}
         internal RectangleF DrawFrame(Graphics g,Rectangle viewport,float q,float t,bool opening,float maxScale) {
             float z=ViewScale(viewport,maxScale);
             // Supersampled true transparent layer; a single downsampling pass
             // keeps the outline/material sharp on white or dark UI surfaces.
-            float sample=Math.Max(2,z*2);
+            float sample=ui.WidgetTheme==13?1:Math.Max(2,z*2);
             using(var image=Render(q,t,opening,sample)){
                 var bounds=InkBounds(image);
                 var destination=FitCentered(viewport,bounds.Size,z/sample);
-                Composite(g,image,bounds,destination);return destination;
+                if(ui.WidgetTheme==13){if(side==DockSide.Left)destination.X=viewport.Left+(viewport.Width-envelope.Width*z)/2;else if(side==DockSide.Right)destination.X=viewport.Right-(viewport.Width-envelope.Width*z)/2-destination.Width;else if(side==DockSide.Top)destination.Y=viewport.Top+(viewport.Height-envelope.Height*z)/2;else if(side==DockSide.Bottom)destination.Y=viewport.Bottom-(viewport.Height-envelope.Height*z)/2-destination.Height;PixelComposite(g,image,bounds,destination);}else Composite(g,image,bounds,destination);return destination;
             }
         }
         internal RectangleF DrawThumbnail(Graphics g,Rectangle viewport) {
-            using(var image=Render(1,1,false,3)){
+            using(var image=Render(1,1,false,ui.WidgetTheme==13?1:3)){
                 Rectangle bounds=InkBounds(image);
                 // Leave a small transparent gutter so interpolation never samples
                 // clipped shadows or a hard edge from a neighboring card.
                 bounds.Inflate(2,2);bounds.Intersect(new Rectangle(0,0,image.Width,image.Height));
                 var dest=FitCentered(viewport,bounds.Size,1f);
-                Composite(g,image,bounds,dest);return dest;
+                if(ui.WidgetTheme==13)PixelComposite(g,image,bounds,dest);else Composite(g,image,bounds,dest);return dest;
             }
         }
     }

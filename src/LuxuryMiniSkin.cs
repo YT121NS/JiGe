@@ -39,15 +39,15 @@ namespace JiGe {
  }
  internal static class LuxuryMiniSkin {
   static Color C(int v){return Color.FromArgb(255,(v>>16)&255,(v>>8)&255,v&255);}
-  internal static Color Background(int t){return C(t==10?0x16181b:0x10372e);}
-  internal static Color Card(int t){return C(t==10?0x24252a:0x174a3c);}
-  internal static Color Ink(int t){return C(t==10?0xffe9bd:0xffefd1);}
-  internal static Color Muted(int t){return C(t==10?0xb7a992:0xbfcbaf);}
-  internal static Color Gold(int t){return C(t==10?0xeac987:0xf0d394);}
+  internal static Color Background(int t){return t==13?StarSkin.Bg:C(t==10?0x16181b:0x10372e);}
+  internal static Color Card(int t){return t==13?StarSkin.Card:C(t==10?0x24252a:0x174a3c);}
+  internal static Color Ink(int t){return t==13?StarSkin.Pale:C(t==10?0xffe9bd:0xffefd1);}
+  internal static Color Muted(int t){return t==13?StarSkin.Dim:C(t==10?0xb7a992:0xbfcbaf);}
+  internal static Color Gold(int t){return t==13?StarSkin.Cyan:C(t==10?0xeac987:0xf0d394);}
   static GraphicsPath Round(RectangleF r,float d){var p=new GraphicsPath();d=Math.Min(d,Math.Min(r.Width,r.Height));p.AddArc(r.X,r.Y,d,d,180,90);p.AddArc(r.Right-d,r.Y,d,d,270,90);p.AddArc(r.Right-d,r.Bottom-d,d,d,0,90);p.AddArc(r.X,r.Bottom-d,d,d,90,90);p.CloseFigure();return p;}
   internal static Bitmap Backdrop(Size size,int t){
    var b=new Bitmap(size.Width,size.Height,PixelFormat.Format32bppPArgb);
-   using(var g=Graphics.FromImage(b)){
+   using(var g=Graphics.FromImage(b)){if(t==13){StarSkin.Frame(g,new Rectangle(Point.Empty,size),true);return b;}
     g.Clear(Background(t));g.SmoothingMode=SmoothingMode.AntiAlias;
     var r=new RectangleF(2.4f,2.4f,size.Width-4.8f,size.Height-4.8f);float radius=24*size.Width/342f;
     WidgetArt.MiniLuxuryShell(g,r,radius,t);
@@ -85,11 +85,11 @@ namespace JiGe {
    }
   }
   internal static void Frame(Graphics g,Rectangle r,int t){
-   float k=r.Width/380f;Mark(g,t,new PointF(333*k,29*k),11*k);
+   if(t==13){StarSkin.Rocket(g,r.Width-66,6,2);return;}float k=r.Width/380f;Mark(g,t,new PointF(333*k,29*k),11*k);
    using(var p=new Pen(Color.FromArgb(95,Gold(t)),.7f))g.DrawLine(p,27*k,49*k,r.Width-27*k,49*k);
   }
   internal static void Header(Graphics g,Rectangle rect,int t){
-   var r=new RectangleF(1,1,rect.Width-2,rect.Height-2);using(var shape=Round(r,20))using(var b=new LinearGradientBrush(r,t==10?C(0x32343a):C(0x205e48),t==10?C(0x191b1f):C(0x123e33),70f)){
+   if(t==13){StarSkin.Box(g,new Rectangle(1,1,rect.Width-2,rect.Height-2),StarSkin.Card,StarSkin.Border,3);StarSkin.Rocket(g,rect.Width-64,6,2);return;}var r=new RectangleF(1,1,rect.Width-2,rect.Height-2);using(var shape=Round(r,20))using(var b=new LinearGradientBrush(r,t==10?C(0x32343a):C(0x205e48),t==10?C(0x191b1f):C(0x123e33),70f)){
     g.FillPath(b,shape);var state=g.Save();g.SetClip(shape);
     // Deterministic material: satin micro-grain or quiet baize, never random frame noise.
     var rng=new Random(t*103);for(int i=0;i<r.Width*r.Height/6;i++){
@@ -112,6 +112,6 @@ namespace JiGe {
     using(var b=new SolidBrush(Gold(t)))g.FillPolygon(b,new[]{new PointF(x,y+r*.12f),new PointF(x-r*.24f,y+r*.82f),new PointF(x+r*.24f,y+r*.82f)});
    }
   }
-  internal static void Ring(Graphics g,QuickDeviceContext c,PointF center,float r,int t){WidgetArt.MiniLuxuryOriginalRing(g,c,center,r,t);}
+  internal static void Ring(Graphics g,QuickDeviceContext c,PointF center,float r,int t){if(t==13){StarSkin.AssetFit(g,c.Kind=="keyboard"?"keyboard":c.Audio?"headset":"mouse",new Rectangle((int)(center.X-r),(int)(center.Y-r),(int)(r*2),(int)(r*2)));return;}WidgetArt.MiniLuxuryOriginalRing(g,c,center,r,t);}
  }
 }

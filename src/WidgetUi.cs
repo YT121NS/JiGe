@@ -138,13 +138,13 @@ namespace JiGe {
             var previous=ui;
             int oldMonitor=ui==null?0:ui.Monitor,oldAnchor=ui==null?0:ui.Anchor;
             var priorControlTime=controlSettingsTime;
-            ui=WidgetUiPreferences.Load();
+            ui=WidgetUiPreferences.Load();uiFrames.Interval=ui.WidgetTheme==13?33:16;
             uiSettingsTime=WidgetUiPreferences.Updated();
             if(uiSettingsTime==DateTime.MinValue) { ui.Scale=settings.Scale; ui.Opacity=settings.Opacity; }
             controlPreferences=ControlPreferences.Load();
             controlSettingsTime=ControlPreferences.LastWriteUtc;
             // Hover styling remains, but all details now use the click-open mini panel.
-            bool themeChanged=previous==null || previous.WidgetTheme!=ui.WidgetTheme;
+            bool themeChanged=previous==null || previous.WidgetTheme!=ui.WidgetTheme || previous.SkinToken!=ui.SkinToken;
             if(themeChanged || !LuxuryTiltEnabled){luxuryTilt.Reset();ClearVisualProjection();}
             if(themeChanged || !GlassMotionEnabled){glassTracker.Reset();gemSparkTracker.Reset();}
             if(themeChanged || ui.WindowClickThrough){hovered=null;visualHover.Close();}
@@ -338,7 +338,7 @@ namespace JiGe {
             // Layout and dock pump already present animation frames, never submit the same frame twice.
             if(!motion.IsRunning && !dockMotion.Running) {RefreshDesktopGlass(DateTime.UtcNow);Render();}
             if(!tapMotion.IsRunning && !PowerNeedsFrame() && !luxuryTilt.NeedsFrame &&
-                !HoverNeedsFrame() && !glassTracker.NeedsFrame && !gemSparkTracker.NeedsFrame && !desktopGlass.ContrastAnimating)uiFrames.Stop();
+                !HoverNeedsFrame() && !glassTracker.NeedsFrame && !gemSparkTracker.NeedsFrame && !desktopGlass.ContrastAnimating && !(ui.WidgetTheme==13&&Visible&&!DedicatedPanelActive&&dockMotion.Q<.01f))uiFrames.Stop();
         }
         bool ChargeMotionEnabled {get{return ui!=null && ui.ChargeEffect && ui.Motion>=1 && MotionAllowed;}}
         bool LuxuryTiltEnabled {get{return ui!=null && ui.Motion>=2 && MotionAllowed &&
@@ -361,7 +361,7 @@ namespace JiGe {
         }
         void SyncPowerFrames() {
             powerTracks.Observe(devices.Where(d=>d.LastRead>=resumeReadFloor),powerClock.Elapsed.TotalSeconds,ChargeMotionEnabled && Visible);
-            if(Visible && PowerNeedsFrame())uiFrames.Start();
+            if(Visible && (PowerNeedsFrame()||(ui.WidgetTheme==13&&MotionAllowed&&!DedicatedPanelActive&&dockMotion.Q<.01f)))uiFrames.Start();
         }
         internal WidgetPowerFrame DevicePowerFrame(WidgetDevice device) {
             return DevicePowerFrame(device,powerClock.Elapsed.TotalSeconds);
@@ -466,11 +466,17 @@ namespace JiGe {
         List<WidgetDevice> OrderedTiles(){return DesktopManagedSelection(OrderedTileCandidates());}
         List<WidgetDevice> OrderedTileCandidates() {
             var found=devices.Concat(AudioWidgetDevices()).Where(d=>d.Visible && (d.IsAudio?controlPreferences.AudioWidgetShown:!controlPreferences.Hidden(d.Id)));
-            var ordered=found.OrderBy(d=>!Order.IsPinned(DeviceKey(d))).ThenBy(d=>WidgetOrder.KindRank(d.Kind,settings.KeyboardFirst));
-            if(ui.SortMode==1)return ordered.ThenBy(d=>UiName(d),StringComparer.CurrentCultureIgnoreCase).ThenBy(d=>d.Id,StringComparer.Ordinal).ToList();
-            if(ui.SortMode==2)return ordered.ThenBy(d=>d.Cached || d.Failures>0 || !WidgetDevice.HasLevel(d.Last))
-                .ThenBy(d=>WidgetArt.Fill(d.Last)).ThenBy(d=>d.Id,StringComparer.Ordinal).ToList();
-            return ordered.ThenBy(d=>Order.Rank(DeviceKey(d))).ThenBy(d=>d.Id,StringComparer.Ordinal).ToList();
+            return SortTileCandidates(found,Order,settings.KeyboardFirst,ui.SortMode,UiName);
+        }
+        // Explicit sort modes order the entire visible list, not each device type
+        // independently. Legacy pin/type/manual priorities apply only to default.
+        internal static List<WidgetDevice> SortTileCandidates(IEnumerable<WidgetDevice> found,WidgetOrder order,bool keyboardFirst,int mode,Func<WidgetDevice,string> name) {
+            Func<WidgetDevice,bool> reliable=d=>!d.IsAudio&&!d.Pending&&!d.Cached&&d.Failures==0&&WidgetDevice.HasLevel(d.Last)&&WidgetDevice.HasReliableDisplayLevel(d,d.Last);
+            if(mode==1)return found.OrderBy(name,StringComparer.CurrentCultureIgnoreCase).ThenBy(d=>d.Id,StringComparer.Ordinal).ToList();
+            if(mode==2)return found.OrderBy(d=>!reliable(d)).ThenBy(d=>reliable(d)?WidgetArt.Fill(d.Last):Single.MaxValue)
+                .ThenBy(name,StringComparer.CurrentCultureIgnoreCase).ThenBy(d=>d.Id,StringComparer.Ordinal).ToList();
+            return found.OrderBy(d=>!order.IsPinned(DeviceKey(d))).ThenBy(d=>WidgetOrder.KindRank(d.Kind,keyboardFirst))
+                .ThenBy(d=>order.Rank(DeviceKey(d))).ThenBy(d=>d.Id,StringComparer.Ordinal).ToList();
         }
         Image UiThumbnail(string id) {
 #if JIGE_VISUAL_PREVIEW

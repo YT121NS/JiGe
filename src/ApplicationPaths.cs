@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.IO;
 namespace JiGe {
@@ -18,6 +18,16 @@ namespace JiGe {
         internal static string DataDirectory {
             get {return Isolated?Path.Combine(AppDomain.CurrentDomain.BaseDirectory,Smoke?"test-profile-smoke":"test-profile"):
                 Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JiGe");}
+        }
+        internal static void PreserveExistingWelcome() {
+            if(!Isolated||Smoke)return;
+            try {
+                string existing=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JiGe","welcome-v1.txt");
+                string current=Path.Combine(DataDirectory,"welcome-v1.txt");
+                if(!File.Exists(current)&&File.Exists(existing)&&File.ReadAllText(existing).Trim()=="welcome=1"){
+                    Directory.CreateDirectory(DataDirectory);File.Copy(existing,current,false);
+                }
+            }catch(IOException){}catch(UnauthorizedAccessException){}catch(System.Security.SecurityException){}
         }
         // Don't run both widget generations against the same real peripherals.
         internal static bool OtherWidgetRunning(){

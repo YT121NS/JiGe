@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -83,13 +83,14 @@ namespace JiGe {
                 using(var clip=Round(new Rectangle(1,1,Math.Max(1,field.Width-3),Math.Max(1,field.Height-3)),P(14)))
                 using(var bg=new LinearGradientBrush(field,Color.FromArgb(230,244,237),Color.FromArgb(180,205,191),38))g.FillPath(bg,clip);
                 var layout=new WidgetUiLayout(settings.PageSize,settings.Layout,settings.Dense,settings.ShowPercent,settings.ItemGap,settings.WidgetTheme);
-                var fake=new WidgetTile[layout.Count];
-                for(int j=0;j<fake.Length;j++) {
-                    var d=new WidgetDevice("design-preview-"+j,"示例设备");d.Kind=new[]{"mouse","keyboard","headset","gamepad"}[j%4];
-                    var value=new Reading("设计预览"){Level=new[]{"72%","86%","58%","94%"}[j%4],Online="已响应",Charge="未充电"};
-                    PointF pos=layout.At(j);
-                    fake[j]=new WidgetTile {Device=d,Reading=value,X=pos.X,Y=pos.Y,Alpha=1,Fill=WidgetArt.Fill(value)};
+                var sample=new System.Collections.Generic.List<WidgetDevice>();
+                for(int j=0;j<layout.Count;j++) {
+                    var d=new WidgetDevice("design-preview-"+j,new[]{"Z 示例鼠标","A 示例键盘","B 示例耳机","Y 示例手柄"}[j%4]+" "+(j/4+1));d.Kind=new[]{"mouse","keyboard","headset","gamepad"}[j%4];
+                    var value=new Reading("设计预览"){Level=new[]{"75%","26%","58%","94%"}[j%4],Online="已响应",Charge="未充电"};
+                    d.Apply(true,value,DateTime.UtcNow);sample.Add(d);
                 }
+                var sorted=Widget.SortTileCandidates(sample,new WidgetOrder(),false,settings.SortMode,d=>d.Name);
+                var fake=sorted.Select((d,j)=>{PointF pos=layout.At(j);return new WidgetTile{Device=d,Reading=d.Last,X=pos.X,Y=pos.Y,Alpha=1,Fill=WidgetArt.Fill(d.Last)};}).ToArray();
                 float factor=Math.Min((preview.Width-P(14))/layout.Width,(preview.Height-P(16))/layout.PanelHeight);
                 factor=Math.Min(factor,Math.Max(.15f,settings.Scale*scale/130f));
                 if(factor<=0)return;
@@ -106,14 +107,16 @@ namespace JiGe {
             Action syncDenseHelp=null;
             Action refreshChargePreview=null;
             PanelNumber scaleField=null,opacityField=null;
+            string previousSkin=settings.SkinToken;
             var previousAppearance=ControlAppearancePresets.Capture(settings);
             Action save=delegate {
                 if(!testMode || DockPreferencesFixturePath!=null) {
                     var values=ControlAppearancePresets.Capture(settings);
                     var changes=values.Where(p=>!previousAppearance.ContainsKey(p.Key)||previousAppearance[p.Key]!=p.Value).ToDictionary(p=>p.Key,p=>p.Value,StringComparer.Ordinal);
                     var latest=testMode?WidgetUiPreferences.Load(DockPreferencesFixturePath):WidgetUiPreferences.Load();
-                    var style=new ControlAppearancePreset("preview","preview",false,changes);
-                    var next=style.ApplyTo(latest);
+                    
+                    if(settings.LocalSkin==null&&latest.LocalSkin!=null&&settings.SkinToken!=previousSkin)changes["theme"]=settings.WidgetTheme;
+                    var next=new ControlAppearancePreset("preview","preview",false,changes).ApplyTo(latest);
                     bool saved=changes.Count==0 || (testMode?next.Save(DockPreferencesFixturePath):next.Save());
                     Result(saved);
                     if(saved){
@@ -121,7 +124,7 @@ namespace JiGe {
                         settings.Opacity=next.Opacity;settings.Scale=next.Scale;
                         if(opacityField!=null)opacityField.Value=settings.Opacity;
                         if(scaleField!=null)scaleField.Value=settings.Scale;
-                        previousAppearance=ControlAppearancePresets.Capture(settings);
+                        previousSkin=settings.SkinToken;previousAppearance=ControlAppearancePresets.Capture(settings);
                     }
                 }
                 legend.Text="示例设备 · "+settings.PageSize+" 台 · "+LayoutDisplayName(settings.Layout); preview.Invalidate(); if(syncDenseHelp!=null)syncDenseHelp(); if(refreshChargePreview!=null)refreshChargePreview();
@@ -129,21 +132,22 @@ namespace JiGe {
             Place(left,Label("主题",normal),8,41,110,32);
             Action<int> themeChanged=null;
             PanelChoice theme=null;
-            theme=Choice(left,ThemeCatalog.Names,settings.WidgetTheme,
-                n=>{if(themeChanged!=null)themeChanged(n);},120,42,137);
+            var themeNames=settings.LocalSkin==null?ThemeCatalog.Names:ThemeCatalog.Names.Concat(new[]{settings.SkinName}).ToArray();
+            theme=Choice(left,themeNames,settings.LocalSkin==null?settings.WidgetTheme:ThemeCatalog.Count,
+                n=>{if(themeChanged!=null&&n<ThemeCatalog.Count)themeChanged(n);},120,42,137);
             Place(left,Label("排列",normal),8,83,110,32);
             var layoutModes=new[]{2,1,3};
             var layoutChoice=Choice(left,new[]{"网格排列","横向排列","纵向排列"},Array.IndexOf(layoutModes,settings.Layout),
                 n=>{settings.Layout=layoutModes[n];save();},120,84,137);
             layoutChoice.FieldName=layoutChoice.AccessibleName="排列方式";
             Place(left,Label("显示设备",normal),8,125,110,32);
-            var countChoice=Choice(left,Enumerable.Range(1,WidgetUiLayout.MaxPageDevices).Select(n=>n+" 台").ToArray(),settings.PageSize-1,
+            var countChoice=Choice(left,Enumerable.Range(1,settings.WidgetTheme==13?4:WidgetUiLayout.MaxPageDevices).Select(n=>n+" 台").ToArray(),Math.Min(settings.PageSize,settings.WidgetTheme==13?4:WidgetUiLayout.MaxPageDevices)-1,
                 n=>{settings.PageSize=n+1;save();},120,126,137);
             countChoice.FieldName=countChoice.AccessibleName="显示设备数量";
             var countHelp=Label("根据已连接设备数量显示。",small,true);
             Place(left,countHelp,8,161,252,27);
             countHelp.AutoEllipsis=false;
-            var capHelp=Label("桌面最多同时管理 12 台设备，每页最多显示 6 台，超出自动分页。鼠标悬停组件，滚动滚轮即可换页。",normal,true);
+            Func<string> capText=()=>"桌面最多同时管理 12 台设备，每页最多显示 "+(settings.WidgetTheme==13?4:6)+" 台，超出自动分页。鼠标悬停组件，滚动滚轮即可换页。"; var capHelp=Label(capText(),normal,true);
             capHelp.AccessibleName="桌面设备上限与分页说明";capHelp.AutoEllipsis=false;
             Place(top,capHelp,22,350,540,52);
             const int sw=252;
@@ -183,8 +187,8 @@ namespace JiGe {
                 denseHelp.AccessibleName="紧凑间距适用说明";
             };
             themeChanged=n=>{
-                if(settings.WidgetTheme!=n){settings.WidgetTheme=n;settings.Accent=ThemeCatalog.Accent(n);save();}
-                theme.ReplaceChoices(ThemeCatalog.Names,settings.WidgetTheme);
+                if(settings.LocalSkin!=null||settings.WidgetTheme!=n){settings.UseNative(n);if(n==13)settings.PageSize=Math.Min(4,settings.PageSize);settings.Accent=ThemeCatalog.Accent(n);save();}
+                theme.ReplaceChoices(ThemeCatalog.Names,settings.WidgetTheme);countChoice.ReplaceChoices(Enumerable.Range(1,settings.WidgetTheme==13?4:WidgetUiLayout.MaxPageDevices).Select(x=>x+" 台").ToArray(),Math.Min(settings.PageSize,settings.WidgetTheme==13?4:WidgetUiLayout.MaxPageDevices)-1);capHelp.Text=capText();
                 gallery.Item2(); syncDenseHelp();
                 if(refreshAdvancedTheme!=null)refreshAdvancedTheme();
                 if(refreshDockTheme!=null)refreshDockTheme();
@@ -334,28 +338,38 @@ namespace JiGe {
             gameSettings.Click+=delegate {Navigate(5);};fitPresentation();
         }
 
-        static string StartupValue="JiGeDesktopWidget";
-        static string StartupKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
+        const string StartupValue=FirstRunState.StartupValue;
+        const string StartupKey=FirstRunState.StartupKey;
         string StartupCommand {
             get { return "\""+Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"几格桌面组件.exe")+"\""; }
         }
+        string ActiveStartupValue {get{return ApplicationPaths.Isolated?StartupValue+"Candidate":StartupValue;}}
         bool StartupEnabled() {
-            if(ApplicationPaths.Isolated)return false;
+            
             try {
                 using(var run=Registry.CurrentUser.OpenSubKey(StartupKey,false))
-                    return run!=null && String.Equals(run.GetValue(StartupValue) as string,StartupCommand,StringComparison.OrdinalIgnoreCase);
-            } catch(UnauthorizedAccessException) {} catch(System.Security.SecurityException) {}
+                    return run!=null && String.Equals(run.GetValue(ActiveStartupValue) as string,StartupCommand,StringComparison.OrdinalIgnoreCase)
+                        && FirstRunState.StartupAllowed(ActiveStartupValue);
+            } catch(UnauthorizedAccessException) {} catch(System.Security.SecurityException) {} catch(IOException) {}
             return false;
         }
         bool Startup(bool enable) {
-            if(ApplicationPaths.Isolated)return false;
+            
             if(enable && !File.Exists(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"几格桌面组件.exe"))) return false;
             try {
+                if(enable && !FirstRunState.StartupAllowed(ActiveStartupValue)){
+                    if(message!=null)message.Text=FirstRunState.StartupBlocked;
+                    return false;
+                }
                 using(var run=Registry.CurrentUser.CreateSubKey(StartupKey)) {
                     if(run==null) return false;
-                    if(enable) run.SetValue(StartupValue,StartupCommand,RegistryValueKind.String);
-                    else if(String.Equals(run.GetValue(StartupValue) as string,StartupCommand,StringComparison.OrdinalIgnoreCase))
-                        run.DeleteValue(StartupValue,false);
+                    if(enable && ApplicationPaths.Isolated && run.GetValue(StartupValue)!=null){
+                        if(message!=null)message.Text="请先关闭正式版自启，避免两个版本同时启动。";
+                        return false;
+                    }
+                    if(enable)run.SetValue(ActiveStartupValue,StartupCommand,RegistryValueKind.String);
+                    else if(String.Equals(run.GetValue(ActiveStartupValue) as string,StartupCommand,StringComparison.OrdinalIgnoreCase))
+                        run.DeleteValue(ActiveStartupValue,false);
                     return true;
                 }
             } catch(UnauthorizedAccessException) {} catch(System.Security.SecurityException) {} catch(IOException) {}
@@ -400,9 +414,17 @@ namespace JiGe {
             Toggle(widget,"贴边自动收起",ws.EdgeAutoHide,b=>{ws.EdgeAutoHide=b;Result(ws.Save());},174,146,161);
             RenderGeneralGameSettings(360); RenderNotificationGameExtras(UiNotificationOptions.Load(),753);
             var start=Card(912,111); CardText(start,"启动与操作","开机仅启动桌面组件，不自动弹开控制面板。");
-            var autorun=Toggle(start,"开机自启",StartupEnabled(),b=>Result(Startup(b)),18,72,120);
-            if(ApplicationPaths.Isolated)autorun.Enabled=false;
-            tips.SetToolTip(autorun,ApplicationPaths.Isolated?"候选测试版不会更改系统开机启动设置。":"仅在这个版本的桌面组件位于程序旁边时生效。");
+            bool syncingStartup=false;CheckBox autorun=null;
+            autorun=Toggle(start,"开机自启",StartupEnabled(),b=>{
+                if(syncingStartup)return;
+                message.Text="";
+                bool written=Startup(b), actual=StartupEnabled();
+                syncingStartup=true;try{autorun.Checked=actual;}finally{syncingStartup=false;}
+                if(written&&actual==b)message.Text=b?"已开启开机自启":"已关闭开机自启";
+                else if(message.Text.Length==0)message.Text="无法更新 Windows 启动项，请检查启动应用设置和程序路径。";
+            },18,72,120);
+
+            tips.SetToolTip(autorun,ApplicationPaths.Isolated?"候选版自启单独设置。正式版自启未关闭时拒绝两个版本同时启动。":"登录 Windows 后自动启动桌面组件，不打开控制面板。若系统禁用了启动项，请先在 Windows 启动设置中启用。");
             var hotkeys=Button("设置全局快捷键",false); Place(start,hotkeys,150,72,133,28);
             Toggle(start,"紧凑侧栏",prefs.Compact,b=>{prefs.Compact=b;Save();Arrange();},305,72,116);
             hotkeys.Click+=delegate {EditWidgetHotkeys();};
@@ -430,6 +452,11 @@ namespace JiGe {
         }
     }
 }
+
+
+
+
+
 
 
 

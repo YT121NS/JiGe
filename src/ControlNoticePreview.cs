@@ -43,8 +43,10 @@ namespace JiGe {
                 var size=DockV2.ClosedSize(mode,selected.Length,DockSide.Right,theme);
                 var loc=new Rectangle(background.Width-(int)size.Width,(background.Height-(int)size.Height)/2,(int)size.Width,(int)size.Height);
                 dockRect=loc;dock=new Bitmap(loc.Width,loc.Height,PixelFormat.Format32bppPArgb);
-                using(var g=Graphics.FromImage(dock))using(var cropped=background.Clone(loc,PixelFormat.Format32bppPArgb))
-                    WidgetArt.DrawDockV2(g,size,1,ui,DockSide.Right,1,page,selected,null,1,cropped,foreground:dark?Color.White:Color.FromArgb(29,47,65));
+                using(var g=Graphics.FromImage(dock))using(var cropped=background.Clone(loc,PixelFormat.Format32bppPArgb)){
+                    if(theme==13)StarEdgePreview.DrawIntegrated(g,loc,1,mode,DockSide.Right,1,true,loc,loc,null,selected);
+                    else WidgetArt.DrawDockV2(g,size,1,ui,DockSide.Right,1,page,selected,null,1,cropped,foreground:dark?Color.White:Color.FromArgb(29,47,65));
+                }
                 // The original V4 right-edge peel remains unchanged; the end card uses
                 // the selected notification corner within the sandbox desktop.
                 float rx=Math.Max(10,loc.Left-14-334);

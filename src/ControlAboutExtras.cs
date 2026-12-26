@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
@@ -11,6 +11,7 @@ namespace JiGe {
             var changes=Button("更新日志",false);Place(release,changes,18,68,98,31);
             changes.Click+=delegate {
                 MessageBox.Show(this,"当前版本："+Program.Version+"\r\n\r\n"+
+                    "1.0.3 新增主题中心、离线导入和收藏，改进星旅像素交互和低电提醒。\r\n"+
                     "1.0.2：改用官方发布页及 SHA-256 校验文件检查更新，不再依赖匿名 REST 查询额度。\r\n"+"1.0.1：修复旧版 .NET Framework 默认 TLS 导致更新查询失败，增加 GitHub 查询限额提示与手动下载入口。\r\n"+
                     "1.0.0：界面边缘与字体优化，设备卡片、玻璃与迷你面板动效改进，七步新手引导，新增 GitHub 更新支持。\r\n"+
                     "0.9.1：新手教程、组件布局及设备分页，安装包支持。\r\n"+
@@ -29,7 +30,7 @@ namespace JiGe {
             };
         }
         void ShowTutorialReview(){
-            var preferences=testMode?new WidgetUiPreferences():WidgetUiPreferences.Load();
+            var preferences=testMode?new WidgetUiPreferences():WidgetUiPreferences.Load();if(preferences.WidgetTheme==13){preferences.WidgetTheme=0;preferences.Accent=ThemeCatalog.Accent(0);}
             Func<WidgetUiDevice[]> source=testMode?(Func<WidgetUiDevice[]>)(()=>new WidgetUiDevice[0]):()=>WidgetUiSnapshot.Read().ToArray();
             using(var dialog=new FirstRunDialog(preferences,source,dark,true))dialog.ShowDialog(this);
         }

@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -129,11 +129,28 @@ namespace JiGe {
         // One local, bounded capture before a notice is shown. The known dock
         // rectangle is excluded, and nothing is persisted or captured per frame.
         internal static Bitmap CaptureNoticeBackdrop(Rectangle bounds,Rectangle excluded,Size reduced){
+            if(SystemInformation.TerminalServerSession||(long)bounds.Width*bounds.Height>700000)return null;
+            return CaptureArea(bounds,excluded,reduced,false);
+        }
+        internal static Bitmap CaptureArea(Rectangle bounds,Rectangle excluded,Size reduced,bool panel){
             IntPtr previous=PhysicalDpi();
             try{
                 var desktop=new Rectangle(GetSystemMetrics(76),GetSystemMetrics(77),GetSystemMetrics(78),GetSystemMetrics(79));
-                if(bounds.Width<=0||bounds.Height<=0||!desktop.Contains(bounds)||(long)bounds.Width*bounds.Height>700000||
-                   reduced.Width<=0||reduced.Height<=0||(long)reduced.Width*reduced.Height>700000||SystemInformation.TerminalServerSession||DwmFlush()!=0)return null;
+                if(bounds.Width<=0||bounds.Height<=0||!desktop.Contains(bounds)||(long)bounds.Width*bounds.Height>2000000||
+                   reduced.Width<=0||reduced.Height<=0||(long)reduced.Width*reduced.Height>700000||DwmFlush()!=0)return null;
+                return ComposeArea(bounds,excluded,reduced,delegate(Graphics g,List<Rectangle> parts){
+                    IntPtr screen=GetDC(IntPtr.Zero);if(screen==IntPtr.Zero)return false;IntPtr dest=IntPtr.Zero;
+                    try{
+                        dest=g.GetHdc();
+                        foreach(var area in parts){
+                            if(!BitBlt(dest,area.X-bounds.X,area.Y-bounds.Y,area.Width,area.Height,screen,area.X,area.Y,panel?0x40cc0020u:0x00cc0020u))return false;
+                        }
+                        return true;
+                    }finally{if(dest!=IntPtr.Zero)g.ReleaseHdc(dest);ReleaseDC(IntPtr.Zero,screen);}
+                });
+            }catch(ArgumentException){return null;}catch(ExternalException){return null;}finally{RestoreDpi(previous);}
+        }
+        internal static Bitmap ComposeArea(Rectangle bounds,Rectangle excluded,Size reduced,Func<Graphics,List<Rectangle>,bool> paint){
                 Rectangle cut=Rectangle.Intersect(bounds,excluded);
                 var parts=new List<Rectangle>();
                 if(cut.IsEmpty)parts.Add(bounds);
@@ -146,30 +163,27 @@ namespace JiGe {
                 using(var full=new Bitmap(bounds.Width,bounds.Height,PixelFormat.Format24bppRgb)){
                     using(var g=Graphics.FromImage(full)){
                         g.Clear(Color.FromArgb(100,120,135));
-                        IntPtr screen=GetDC(IntPtr.Zero);if(screen==IntPtr.Zero)return null;IntPtr dest=IntPtr.Zero;
-                        try{
-                            dest=g.GetHdc();
-                            foreach(var area in parts.Where(x=>x.Width>0&&x.Height>0)){
-                                if(!BitBlt(dest,area.X-bounds.X,area.Y-bounds.Y,area.Width,area.Height,screen,area.X,area.Y,0x00cc0020))return null;
-                            }
-                        }finally{if(dest!=IntPtr.Zero)g.ReleaseHdc(dest);ReleaseDC(IntPtr.Zero,screen);}
+                        parts.RemoveAll(r=>r.Width<=0||r.Height<=0);
+                        if(parts.Count==0||!paint(g,parts))return null;
                     }
-                    if(!cut.IsEmpty){
-                        var local=new Rectangle(cut.X-bounds.X,cut.Y-bounds.Y,cut.Width,cut.Height);
-                        // The original marker remains underneath. Fill its excluded pixels
-                        // only with neighboring captured colors; no hidden/private underlay is read.
-                        if(local.Left>0)using(var strip=full.Clone(new Rectangle(local.Left-1,local.Y,1,local.Height),PixelFormat.Format24bppRgb))
-                            using(var g=Graphics.FromImage(full))g.DrawImage(strip,local);
-                        else if(local.Right<full.Width)using(var strip=full.Clone(new Rectangle(local.Right,local.Y,1,local.Height),PixelFormat.Format24bppRgb))
-                            using(var g=Graphics.FromImage(full))g.DrawImage(strip,local);
-                        else if(local.Top>0)using(var strip=full.Clone(new Rectangle(local.X,local.Top-1,local.Width,1),PixelFormat.Format24bppRgb))
-                            using(var g=Graphics.FromImage(full))g.DrawImage(strip,local);
+                    if(cut.Width>0&&cut.Height>0){
+                        cut.Offset(-bounds.X,-bounds.Y);
+                        // Extend a clean desktop edge along the shorter axis. The
+                        // source tile never enters the sample, even before downsampling.
+                        bool lateral=(cut.Width<=cut.Height&&cut.Width<full.Width)||cut.Height==full.Height;
+                        Rectangle edge=lateral
+                            ?new Rectangle(cut.Left>0?cut.Left-1:cut.Right,cut.Top,1,cut.Height)
+                            :new Rectangle(cut.Left,cut.Top>0?cut.Top-1:cut.Bottom,cut.Width,1);
+                        using(var strip=full.Clone(edge,PixelFormat.Format24bppRgb))
+                        using(var g=Graphics.FromImage(full)){
+                            g.InterpolationMode=InterpolationMode.NearestNeighbor;g.PixelOffsetMode=PixelOffsetMode.Half;
+                            g.DrawImage(strip,cut,0,0,strip.Width,strip.Height,GraphicsUnit.Pixel);
+                        }
                     }
                     var result=new Bitmap(reduced.Width,reduced.Height,PixelFormat.Format32bppArgb);
                     using(var g=Graphics.FromImage(result)){g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.DrawImage(full,new Rectangle(Point.Empty,reduced));}
                     return result;
                 }
-            }catch(ArgumentException){return null;}catch(ExternalException){return null;}finally{RestoreDpi(previous);}
         }
 
         internal bool Capture(Rectangle bounds,Bitmap reduced){

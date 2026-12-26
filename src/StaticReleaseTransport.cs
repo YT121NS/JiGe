@@ -88,7 +88,9 @@ namespace JiGe {
     digest=DigestFromChecksum(new UTF8Encoding(false,true).GetString(mem.ToArray()).TrimStart('\uFEFF'),name);
    }
    long size=Read(asset,"HEAD",null,MaximumAsset);
-   return new UpdateRelease{Version=version,Asset=asset,Name=name,Digest=digest,Size=size};
+      string notes=null;
+   try{using(var mem=new MemoryStream()){Read(new Uri(prefix+"UpdateNotes.txt"),"GET",mem,16384);notes=ReleaseNotes.Parse(mem.ToArray(),version);}}catch(IOException){}catch(WebException){}catch(InvalidDataException){}catch(ArgumentException){}
+   return new UpdateRelease{Version=version,Asset=asset,Name=name,Digest=digest,Size=size,Notes=notes};
   }
   public string Metadata(Uri address){throw new InvalidOperationException("Static release discovery does not query REST.");}
   public void Download(Uri address,Stream destination,long limit){Read(address,"GET",destination,limit);}

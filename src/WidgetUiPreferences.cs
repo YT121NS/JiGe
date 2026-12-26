@@ -11,6 +11,30 @@ namespace JiGe {
         internal static readonly string DataDirectory=ApplicationPaths.DataDirectory;
         internal static readonly string FilePath=Path.Combine(DataDirectory,"widget-ui.ini");
         internal const int ClearGlassTheme=5, ThemeCount=ThemeCatalog.Count, MaxTheme=ThemeCatalog.MaxTheme;
+        internal LocalTheme LocalSkin;
+        internal string ThemeWarning="";
+        internal int LastBuiltin;
+        internal int DefaultAccent {get{return LocalSkin==null?ThemeCatalog.Accent(WidgetTheme):LocalSkin.Accent;}}
+        internal string SkinToken {get{return LocalSkin==null?"":LocalSkin.Token;}}
+        internal string SkinKey {get{return LocalSkin!=null?LocalSkin.Id:WidgetTheme==13?"star":"builtin-"+WidgetTheme;}}
+        internal string SkinName {get{return LocalSkin==null?ThemeCatalog.Name(WidgetTheme):LocalSkin.Name;}}
+        internal void UseNative(int id){
+            WidgetTheme=ThemeCatalog.Normalize(id);LastBuiltin=WidgetTheme;LocalSkin=null;ThemeWarning="";
+            Accent=ThemeCatalog.Accent(WidgetTheme);
+        }
+        internal void UseLocal(LocalTheme d){
+            if(LocalSkin==null)LastBuiltin=WidgetTheme;
+            LocalSkin=d;WidgetTheme=0;ThemeWarning="";Accent=d.Accent;
+        }
+        internal void ResolveSkin(string token,int fallback){
+            if(String.IsNullOrEmpty(token))return;
+            string why="主题编号无效"; LocalTheme skin=null;
+            if(LocalThemes.ValidToken(token)){
+                var pair=token.Split('@');skin=LocalThemes.Read(pair[0],pair[1],out why);
+            }
+            if(skin!=null){UseLocal(skin);LastBuiltin=ThemeCatalog.Normalize(fallback);}
+            else{UseNative(fallback);ThemeWarning=why+"，已回退到「"+SkinName+"」。";}
+        }
         internal int WidgetTheme=0, Scale=100, Opacity=100, PageSize=4, Motion=2, HoverDelay=300;
         internal bool ShowPercent=true, HoverEnabled=true, ChargeEffect=true, Dense=false, AlwaysOnTop=false, AutoHideGame=true;
         internal int Monitor=0, Layout=2, Anchor=0;
@@ -22,20 +46,20 @@ namespace JiGe {
         internal int DockStyle=1,DockCount=3,DockTrigger=0,DockDelay=300,DockApproach=100;
         // -1 means this theme follows the shared common setting. Only 4/5
         // are per-theme overrides, never independent copies of common styles.
-        internal int BlackGoldDockStyle=-1,CasinoDockStyle=-1;
-        internal static bool HasSpecialDockStyles(int theme) {return theme==10 || theme==12;}
+        internal int BlackGoldDockStyle=-1,CasinoDockStyle=-1,StarDockStyle=-1;
+        internal static bool HasSpecialDockStyles(int theme) {return theme==10 || theme==12 || theme==13;}
         internal int DockStyleForTheme(int theme) {
-            int specific=theme==10?BlackGoldDockStyle:theme==12?CasinoDockStyle:-1;
+            int specific=theme==10?BlackGoldDockStyle:theme==12?CasinoDockStyle:theme==13?StarDockStyle:-1;
             return specific==4||specific==5?specific:DockStyle;
         }
         internal int EffectiveDockStyle {get{return DockStyleForTheme(WidgetTheme);}}
         internal void SetEffectiveDockStyle(int style) {
             if(style<0||style>(HasSpecialDockStyles(WidgetTheme)?5:3))return;
-            if(style<=3){DockStyle=style;if(WidgetTheme==10)BlackGoldDockStyle=-1;else if(WidgetTheme==12)CasinoDockStyle=-1;}
-            else if(WidgetTheme==10)BlackGoldDockStyle=style;else if(WidgetTheme==12)CasinoDockStyle=style;
+            if(style<=3){DockStyle=style;if(WidgetTheme==10)BlackGoldDockStyle=-1;else if(WidgetTheme==12)CasinoDockStyle=-1;else if(WidgetTheme==13)StarDockStyle=-1;}
+            else if(WidgetTheme==10)BlackGoldDockStyle=style;else if(WidgetTheme==12)CasinoDockStyle=style;else if(WidgetTheme==13)StarDockStyle=style;
         }
         internal void ResetEffectiveDockStyle() {SetEffectiveDockStyle(1);}
-        internal void ResetAllDockStyles() {DockStyle=1;BlackGoldDockStyle=CasinoDockStyle=-1;}
+        internal void ResetAllDockStyles() {DockStyle=1;BlackGoldDockStyle=CasinoDockStyle=StarDockStyle=-1;}
         internal string[] DockPins=new string[3];
         internal string DockFocus="";
         static string DockKey(string key) {
@@ -72,7 +96,7 @@ namespace JiGe {
             var local=new Dictionary<string,string>(StringComparer.OrdinalIgnoreCase);
             foreach(string line in lines) {
                 var kv=line.Split('='); int n;
-                if(kv.Length==2 && (kv[0]=="dockFocus" || kv[0]=="dockPins")) local[kv[0]]=kv[1];
+                if(kv.Length==2 && (kv[0]=="localSkin" || kv[0]=="dockFocus" || kv[0]=="dockPins")) local[kv[0]]=kv[1];
                 if(kv.Length==2 && int.TryParse(kv[1],NumberStyles.Integer,CultureInfo.InvariantCulture,out n))
                     p[kv[0]]=n;
             }
@@ -96,7 +120,7 @@ namespace JiGe {
             s.SnapEnabled=Parse(p,"snap",1,0,1)==1;s.EdgeAutoHide=Parse(p,"edgeHide",0,0,1)==1;
             s.DockStyle=Parse(p,"dockStyle",1,0,3);
             int oldGold=Parse(p,"blackGoldDockStyle",-1,-1,5),oldCasino=Parse(p,"casinoDockStyle",-1,-1,5);
-            s.BlackGoldDockStyle=oldGold>=4?oldGold:-1;s.CasinoDockStyle=oldCasino>=4?oldCasino:-1;
+            s.BlackGoldDockStyle=oldGold>=4?oldGold:-1;s.CasinoDockStyle=oldCasino>=4?oldCasino:-1;s.StarDockStyle=Parse(p,"starDockStyle",-1,-1,5);
             // Migrate legacy common-style fields without discarding the active
             // theme's visible selection. Inactive common fields cease overriding.
             if(Parse(p,"format",1,1,2)==1){int visible=s.WidgetTheme==10?oldGold:s.WidgetTheme==12?oldCasino:-1;if(visible>=0&&visible<=3)s.DockStyle=visible;}
@@ -109,6 +133,9 @@ namespace JiGe {
                 var ids=raw.Split(',');
                 for(int i=0;i<3&&i<ids.Length;i++)s.DockPins[i]=DockKey(ids[i]);
             }
+            s.LastBuiltin=s.WidgetTheme;
+            if(local.TryGetValue("localSkin",out raw))s.ResolveSkin(raw,Parse(p,"lastBuiltin",0,0,MaxTheme));
+            if(s.LocalSkin!=null&&Parse(p,"customRing",0,0,1)==1)s.Accent=Parse(p,"accent",s.LocalSkin.Accent,0,0xffffff);
             return s;
         }
         internal string[] Encode() {
@@ -119,8 +146,8 @@ namespace JiGe {
                 "restoreOnExit="+(RestoreOnExit?1:0),"clickThrough="+(WindowClickThrough?1:0),"snap="+(SnapEnabled?1:0),"edgeHide="+(EdgeAutoHide?1:0),
                 "radius="+CornerRadius,"blur="+BlurStrength,"ringWidth="+RingWidth,"itemGap="+ItemGap,
                 "iconStyle="+IconStyle,"sort="+SortMode,"warningColors="+(UseWarningColors?1:0),
-                "dockStyle="+DockStyle,"blackGoldDockStyle="+BlackGoldDockStyle,"casinoDockStyle="+CasinoDockStyle,"dockCount="+DockCount,"dockTrigger="+DockTrigger,"dockDelay="+DockDelay,
-                "dockApproach="+DockApproach,"dockPins="+String.Join(",",DockPins),"dockFocus="+DockFocus};
+                "dockStyle="+DockStyle,"blackGoldDockStyle="+BlackGoldDockStyle,"casinoDockStyle="+CasinoDockStyle,"starDockStyle="+StarDockStyle,"dockCount="+DockCount,"dockTrigger="+DockTrigger,"dockDelay="+DockDelay,
+                "dockApproach="+DockApproach,"dockPins="+String.Join(",",DockPins),"dockFocus="+DockFocus,"customRing="+(LocalSkin!=null&&Accent!=DefaultAccent?1:0),"localSkin="+SkinToken,"lastBuiltin="+(LocalSkin==null?WidgetTheme:LastBuiltin)};
         }
         internal static event Action Changed;
         internal bool Save() {
@@ -174,4 +201,6 @@ namespace JiGe {
         }
     }
 }
+
+
 

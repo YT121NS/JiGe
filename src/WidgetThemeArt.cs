@@ -435,7 +435,7 @@ namespace JiGe {
             int id=ui.WidgetTheme;
             float r=ring.Width/2,cx=ring.Left+r,cy=ring.Top+r,k=Math.Max(.25f,r/36f);
             float thick=width>0?width:ThemeCatalog.Stroke(ui);double phase=WidgetChargeWave.Phase(frame.PhaseSeconds);
-            var c=ThemeCatalog.ChargeColor(id);
+            var c=ui.LocalSkin==null?ThemeCatalog.ChargeColor(id):ThemeCatalog.C(ui.LocalSkin.Charge);
             var edge=TC(ThemeCatalog.Luxury(id)?0xf7d58b:id==7?0xffe1ac:id==8?0xc6d39c:id==6?0x64ffda:0xffffff);
             if(ui.ChargeEffect&&frame.FlowAlpha>0&&fill>0){
                 float end=360*fill;
@@ -487,3 +487,4 @@ namespace JiGe {
         }
     }
 }
+

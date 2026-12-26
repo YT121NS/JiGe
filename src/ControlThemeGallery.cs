@@ -1,10 +1,12 @@
 ﻿using System;
 using System.Drawing;
+using System.Linq;
 using System.Drawing.Drawing2D;
 using System.Windows.Forms;
 
 namespace JiGe {
     internal sealed partial class ControlPanelWindow {
+        readonly bool[] themeGalleryExpanded=new bool[3];
         readonly Bitmap[] themeThumbCache=new Bitmap[ThemeCatalog.Count];
         readonly bool[] adaptiveThumbDark=new bool[ThemeCatalog.Count];
         readonly Timer themeWarmTimer=new Timer{Interval=70};
@@ -58,27 +60,41 @@ namespace JiGe {
         }
         // Cache small thumbnails using the production renderer, not static demo screenshots.
         Tuple<int,Action,Action<Action<int>>> RenderThemeGallery(int y,WidgetUiPreferences current) {
-            var panel=Card(y,756);
-            CardText(panel,"主题库","13 款主题，按风格选择 · 点击立即应用。");
-            var tiles=new PanelButton[ThemeCatalog.Count];
-            var groups=ThemeCatalog.GalleryGroups;
+            var groups=ThemeCatalog.AppearanceGroups;
             var names=new[]{"官方简约","个性化","老钱风"};
-            var tops=new[]{68,256,580};
-            var counts=new Label[groups.Length];
-            var tileX=new int[ThemeCatalog.Count];
-            var tileY=new int[ThemeCatalog.Count];
-            for(int group=0;group<groups.Length;group++) {
-                Place(panel,Label(names[group],bold),18,tops[group],160,23);
-                counts[group]=Label(groups[group].Length+" 款主题",small,true);
-                counts[group].TextAlign=ContentAlignment.MiddleRight;
-                Place(panel,counts[group],400,tops[group],76,23);
+            int groupsCount=groups.Length;
+            var tops=new int[groupsCount];var heights=new int[groupsCount];var full=new int[groupsCount];
+            var before=new int[groupsCount];var started=new long[groupsCount];var changing=new bool[groupsCount];
+            int total=92;for(int k=0;k<groupsCount;k++){full[k]=((groups[k].Length+3)/4)*136+9;heights[k]=themeGalleryExpanded[k]?full[k]:0;tops[k]=total;total+=42+heights[k];}
+            int oldHeight=total+14;
+            var panel=Card(y,oldHeight);
+            CardText(panel,"主题库",ThemeCatalog.Count+" 款主题，按风格选择 · 点击立即应用。");
+            var active=Label("当前主题："+current.SkinName,normal);Place(panel,active,18,64,420,24);
+            var tiles=new PanelButton[ThemeCatalog.Count];
+            var headings=new Label[groupsCount];var counts=new Label[groupsCount];var toggles=new Button[groupsCount];var panes=new SmoothPanel[groupsCount];
+            var tileX=new int[ThemeCatalog.Count];var tileY=new int[ThemeCatalog.Count];var tileGroup=new int[ThemeCatalog.Count];
+            var clock=System.Diagnostics.Stopwatch.StartNew();var timer=new Timer{Interval=15};
+            Action arrange=null;Action<int> setToggle=null;
+            for(int group=0;group<groupsCount;group++) {
+                int groupIndex=group;
+                headings[group]=Label(names[group],bold);Place(panel,headings[group],18,tops[group]+2,160,34);
+                counts[group]=Label(groups[group].Length+" 款主题",small,true);counts[group].TextAlign=ContentAlignment.MiddleRight;
+                Place(panel,counts[group],355,tops[group]+2,76,34);
+                var toggle=toggles[group]=Button("",themeGalleryExpanded[group]);Place(panel,toggle,438,tops[group]+4,82,30);
+                toggle.AccessibleDescription="仅展开或收起该分类；保留其他分类与当前主题";
+                var pane=panes[group]=new SmoothPanel{BackColor=surface,TabStop=false};Place(panel,pane,16,tops[group]+42,Math.Max(1,(panel.Width-P(32))),Math.Max(1,heights[group]));pane.Visible=heights[group]>0;
+                toggle.Click+=delegate{
+                    int i=groupIndex;themeGalleryExpanded[i]=!themeGalleryExpanded[i];before[i]=heights[i];started[i]=clock.ElapsedMilliseconds;changing[i]=true;setToggle(i);
+                    if(current.Motion==0){heights[i]=themeGalleryExpanded[i]?full[i]:0;changing[i]=false;arrange();}else timer.Start();
+                };toggle.BringToFront();
                 for(int j=0;j<groups[group].Length;j++){
-                    tileX[groups[group][j]]=j%4;
-                    tileY[groups[group][j]]=tops[group]+28+j/4*136;
+                    int id=groups[group][j];tileX[id]=j%4;tileY[id]=j/4*136;tileGroup[id]=group;
                 }
             }
+            setToggle=i=>{var b=toggles[i];bool open=themeGalleryExpanded[i];b.Text=open?"收起  ▼":"展开  ▶";b.AccessibleName=names[i]+(open?"收起":"展开");StyleButton(b,open,false);b.Invalidate();};
+            for(int i=0;i<groupsCount;i++)setToggle(i);
             panel.Paint+=delegate(object sender,PaintEventArgs e) {
-                using(var line=new Pen(border))foreach(int top in new[]{244,568})
+                using(var line=new Pen(border))foreach(int top in tops.Select(n=>n-3))
                     e.Graphics.DrawLine(line,P(18),P(top),panel.ClientSize.Width-P(18),P(top));
             };
             Action<int> choose=null;
@@ -86,13 +102,14 @@ namespace JiGe {
 
             Action sync=delegate {
                 for(int i=0;i<tiles.Length;i++){
-                    bool selected=current.WidgetTheme==i;
+                    if(tiles[i]==null)continue;bool selected=current.LocalSkin==null&&current.WidgetTheme==i;
                     tiles[i].Tag=selected;
                     FitGalleryCaption(tiles[i],i);
                     tiles[i].AccessibleDescription=selected?"当前主题":"点击立即应用";
                     StyleButton(tiles[i],selected,false);
                     tiles[i].Invalidate();
                 }
+                active.Text="当前主题："+current.SkinName;
             };
             for(int i=0;i<tiles.Length;i++) {
                 int themeId=i;
@@ -112,22 +129,48 @@ namespace JiGe {
                     var state=g.Save();g.SetClip(new Rectangle(P(3),P(2),tile.Width-P(6),maxHeight+P(4)));
                     g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.PixelOffsetMode=PixelOffsetMode.HighQuality;
                     g.DrawImage(thumb,bounds);g.Restore(state);
-                    if(current.WidgetTheme==themeId)DrawCheck(g,green,new Point(tile.Width-P(16),P(8)),P(10));
+                    if(current.LocalSkin==null&&current.WidgetTheme==themeId)DrawCheck(g,green,new Point(tile.Width-P(16),P(8)),P(10));
                 };
-                Place(panel,tile,16+tileX[i]*140,tileY[i],132,128);
+                Place(panes[tileGroup[i]],tile,tileX[i]*140,tileY[i],132,128);
             }
             Action fit=delegate {
-                foreach(var count in counts)count.Left=panel.Width-P(94);
                 int step=Math.Max(P(60),(panel.Width-P(32))/4);
-                for(int i=0;i<tiles.Length;i++) {
-                    tiles[i].Left=P(16)+tileX[i]*step;
-                    tiles[i].Width=Math.Max(P(50),step-P(8));
-                    FitGalleryCaption(tiles[i],i);
-                }
+                for(int k=0;k<groupsCount;k++){counts[k].Left=panel.Width-P(184);toggles[k].Left=panel.Width-P(100);panes[k].Width=Math.Max(1,panel.Width-P(32));}
+                for(int i=0;i<tiles.Length;i++){if(tiles[i]==null)continue;tiles[i].Left=tileX[i]*step;tiles[i].Width=Math.Max(P(50),step-P(8));FitGalleryCaption(tiles[i],i);}
             };
-            panel.Resize+=delegate {fit();};
+            bool layingOut=false;
+            arrange=delegate {
+                if(layingOut||panel.IsDisposed)return;layingOut=true;
+                int pos=ContentPosition();int top=92;int delta=0;
+                list.SuspendLayout();panel.SuspendLayout();
+                try{
+                    for(int k=0;k<groupsCount;k++){
+                        tops[k]=top;headings[k].Top=counts[k].Top=P(top+2);toggles[k].Top=P(top+4);
+                        panes[k].Top=P(top+42);panes[k].Height=Math.Max(1,P(heights[k]));panes[k].Visible=heights[k]>0;
+                        top+=42+heights[k];
+                    }
+                    int next=top+14;delta=next-oldHeight;oldHeight=next;panel.Height=P(next);
+                    if(delta!=0)foreach(Control card in list.Controls.Cast<Control>().Where(c=>c.Tag is int&&(int)c.Tag>y)){
+                        int tag=(int)card.Tag+delta;card.Tag=tag;card.Top=P(tag)+list.AutoScrollPosition.Y;
+                    }
+                    panel.Invalidate();fit();
+                }finally{panel.ResumeLayout(false);list.ResumeLayout(false);layingOut=false;}
+                ArrangeContentScroll();SetContentScroll(pos);
+            };
+            timer.Tick+=delegate{
+                bool any=false;long now=clock.ElapsedMilliseconds;
+                for(int i=0;i<groupsCount;i++)if(changing[i]){
+                    double t=Math.Min(1,(now-started[i])/260.0);double eased=1-Math.Pow(1-t,3);int to=themeGalleryExpanded[i]?full[i]:0;
+                    heights[i]=(int)Math.Round(before[i]+(to-before[i])*eased);
+                    changing[i]=t<1;if(changing[i])any=true;
+                }
+                arrange();if(!any)timer.Stop();
+            };
+            panel.Disposed+=delegate{timer.Stop();timer.Dispose();};
+            panel.Resize+=delegate{if(!layingOut)fit();};
             fit();sync();
-            return Tuple.Create(y+768,sync,(Action<Action<int>>)(cb=>choose=cb));
+            return Tuple.Create(y+oldHeight+12,sync,(Action<Action<int>>)(cb=>choose=cb));
         }
     }
 }
+

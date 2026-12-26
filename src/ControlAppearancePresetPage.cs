@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
@@ -28,7 +28,7 @@ namespace JiGe {
             apply.Click+=delegate {
                 if(testMode) return;
                 var next=selected.ApplyTo(WidgetUiPreferences.Load());
-                if(next.Save()) { PaintPage(true); Result(true,"已应用："+selected.Name); }
+                if(next.Save()) { PaintPage(true); Result(true,next.ThemeWarning.Length>0?next.ThemeWarning:"已应用："+selected.Name); }
                 else Result(false);
             };
             save.Click+=delegate {
@@ -67,6 +67,7 @@ namespace JiGe {
                         if(file.ShowDialog(this)!=DialogResult.OK)return;
                         string name; WidgetUiPreferences style;
                         if(!library.ReadImport(file.FileName,out name,out style)){message.Text="无法识别这个外观预设文件。";return;}
+                        if(style.ThemeWarning.Length>0){message.Text=style.ThemeWarning+"未导入，请先补齐本地主题。";return;}
                         name=PresetName("导入并保存为自定义预设",library.FreeName(name));
                         if(name!=null)SavedPreset(library.Add(name,style));
                     }
@@ -130,7 +131,7 @@ namespace JiGe {
             var sortLabel=Label("排序方式",normal);
             Place(panel,sortLabel,280,200,80,36);
             var sort=Choice(panel,new[]{"保留当前顺序","按名称排序","低电优先"},appearance.SortMode,n=>{appearance.SortMode=n;save();},360,200,144);
-            sort.FieldName=sort.AccessibleName="排序方式";
+            sort.FieldName=sort.AccessibleName="排序方式";tips.SetToolTip(sort,"名称或低电量排序会跨设备类型重新排列；低电量优先将未知和缓存电量放在已知实时电量后。");
             var warningToggle=Toggle(panel,"使用低电警示色",appearance.UseWarningColors,b=>{appearance.UseWarningColors=b;save();},24,248,220);
             var colors=new[]{0x80FFCA,0x83BCFF,0xBD9CFF,0xFF91BE};
             var ringNames=new[]{"主题默认","薄荷绿","蓝色","紫色","粉色","自选色"};
@@ -140,13 +141,17 @@ namespace JiGe {
             var ringSwatch=ColorSample(panel,253,294,"快捷环色样色");
             var ringCustom=Button("自定义…",false);Place(panel,ringCustom,286,292,112,32);
             refreshAdvancedTheme=delegate {
-                bool locked=ThemeCatalog.Luxury(appearance.WidgetTheme);
-                int themeAccent=ThemeCatalog.Accent(appearance.WidgetTheme);
+                bool pixel=appearance.WidgetTheme==13;bool locked=ThemeCatalog.Luxury(appearance.WidgetTheme)||pixel;
+                blur.Enabled=corner.Enabled=ringWidth.Enabled=spacing.Enabled=icon.Enabled=!pixel;
+                string fixedHelp="星旅像素使用固定像素边框、图标及间距；这些设置不适用。排序及低电警示仍可调整。";
+                foreach(Control item in new Control[]{blur,corner,ringWidth,spacing,icon}){item.AccessibleDescription=pixel?fixedHelp:"";tips.SetToolTip(item,pixel?fixedHelp:"");}
+                blurHelp.Text=pixel?"星旅像素：固定像素轮廓，不适用模糊、圆角及环粗细。":"仅轻透磨砂、液态玻璃、白透玻璃适用";
+                int themeAccent=appearance.DefaultAccent;
                 int id=locked||appearance.Accent==themeAccent?0:Array.IndexOf(colors,appearance.Accent)+1;
                 if(!locked && id==0 && appearance.Accent!=themeAccent)id=5;
                 ringChoice.ReplaceChoices(ringNames,id);
                 ringChoice.Enabled=ringCustom.Enabled=!locked;
-                string help=locked?"老钱风使用主题默认金色，暂不支持自定义环色":"选择快捷环色或自定义颜色";
+                string help=pixel?"星旅像素使用原始像素能量环配色":locked?"老钱风使用主题默认金色，暂不支持自定义环色":"选择快捷环色或自定义颜色";
                 ringChoice.Cursor=ringCustom.Cursor=locked?Cursors.Default:Cursors.Hand;
                 ringChoice.AccessibleDescription=help;ringCustom.AccessibleDescription=help;
                 tips.SetToolTip(ringChoice,help);tips.SetToolTip(ringCustom,help);
@@ -154,16 +159,16 @@ namespace JiGe {
                 SetColorSample(ringSwatch,rgb,"快捷环色");
             };
             pickRing=delegate {
-                if(ThemeCatalog.Luxury(appearance.WidgetTheme))return;
+                if(ThemeCatalog.Luxury(appearance.WidgetTheme)||appearance.WidgetTheme==13)return;
                 using(var picker=new ModernColorPicker(this,FromRgb(appearance.Accent))) {
                     if(picker.ShowDialog(this)==DialogResult.OK){appearance.Accent=picker.Color.ToArgb()&0xFFFFFF;save();}
                 }
                 refreshAdvancedTheme();
             };
             ringChoice=Choice(panel,ringNames,0,n=>{
-                if(ThemeCatalog.Luxury(appearance.WidgetTheme)){refreshAdvancedTheme();return;}
+                if(ThemeCatalog.Luxury(appearance.WidgetTheme)||appearance.WidgetTheme==13){refreshAdvancedTheme();return;}
                 if(n==5){pickRing();return;}
-                appearance.Accent=n==0?ThemeCatalog.Accent(appearance.WidgetTheme):colors[n-1];save();refreshAdvancedTheme();
+                appearance.Accent=n==0?appearance.DefaultAccent:colors[n-1];save();refreshAdvancedTheme();
             },112,292,139);
             ringChoice.FieldName=ringChoice.AccessibleName="快捷环色";
             ringCustom.AccessibleName="自定义快捷环色";
@@ -209,6 +214,8 @@ namespace JiGe {
             };
             panel.Resize+=delegate{fitAdvanced();};fitAdvanced();
             syncTint();
+            tintChoice.Enabled=customTint.Enabled=appearance.WidgetTheme!=13;
+            if(appearance.WidgetTheme==13){tips.SetToolTip(tintChoice,"星旅像素背景固定，不适用磨砂底色");tips.SetToolTip(customTint,"星旅像素背景固定，不适用磨砂底色");}
             return y+400;
         }
         void FitColorRow(Panel panel,Label label,PanelChoice choice,Panel sample,Button custom,int y) {
@@ -246,4 +253,6 @@ namespace JiGe {
         }
     }
 }
+
+
 

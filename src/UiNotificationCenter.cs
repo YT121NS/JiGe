@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -31,7 +31,7 @@ namespace JiGe {
         sealed class State {
             internal DateTime LastSeen, Due;
             internal int Peak, Snoozed;
-            internal bool Charging;
+            internal bool Charging, Pending;
         }
         readonly Dictionary<string,State> states=new Dictionary<string,State>(StringComparer.Ordinal);
         int missed;
@@ -60,7 +60,7 @@ namespace JiGe {
                 int critical=Clamp(rule==null?setting.Critical:rule.Critical,0,warning-1);
                 bool notify=setting.Enabled && !setting.DoNotDisturb && (rule==null || rule.Enabled);
                 if(sample.Charging==true) {
-                    state.Peak=state.Snoozed=0;
+                    state.Pending=false;state.Peak=state.Snoozed=0;
                     
                     state.Charging=true;
 
@@ -69,16 +69,38 @@ namespace JiGe {
                 if(sample.Charging==false) { state.Charging=false; }
                 else if(state.Charging) continue; // Unknown telemetry is not evidence that charging stopped.
                 int level=Severity(sample.Percent,low,warning,critical);
-                if (level==0) { state.Peak=state.Snoozed=0; continue; }
+                if (level==0) { state.Pending=false;state.Peak=state.Snoozed=0; continue; }
                 bool escalation=level>state.Peak;
                 bool resumed=state.Snoozed>0 && now>=state.Due && level>=state.Snoozed;
-                if(!escalation && !resumed) continue;
+                if(!escalation && !resumed) {
+                    // Keep an undelivered warning current without repeating its sound.
+                    if(state.Pending){
+                        if(notify && (!game || (level==3 && setting.UrgentPopupInGame)))
+                            yield return new UiBatteryNotice(sample,level,true,false);
+                        else state.Pending=false;
+                    }
+                    continue;
+                }
+                state.Pending=false;
                 state.Peak=Math.Max(state.Peak,level); state.Snoozed=0;
                 if(!notify) continue;
                 bool popup=!game || (level==3 && setting.UrgentPopupInGame);
                 if(game && !popup) missed=Math.Min(999,missed+1);
                 yield return new UiBatteryNotice(sample,level,popup,setting.Sound && (!game || setting.GameSound));
             }
+        }
+        internal void Pending(UiBatteryNotice notice,bool value) {
+            State state;
+            if(notice.Level!=0 && states.TryGetValue(notice.Sample.DeviceKey,out state) && state.LastSeen==notice.Sample.TimeUtc)
+                state.Pending=value;
+        }
+        internal void ForgetPending(){foreach(var s in states.Values)s.Pending=false;}
+        internal bool Eligible(UiBatteryNotice notice,UiNotificationOptions opts,bool game) {
+            if(notice.Level==0)return !game;
+            State state; UiDeviceNotificationRule rule;
+            return states.TryGetValue(notice.Sample.DeviceKey,out state) && state.LastSeen==notice.Sample.TimeUtc &&
+                !state.Charging && (!game||(notice.Level==3&&opts.UrgentPopupInGame)) &&
+                (!opts.Rules.TryGetValue(notice.Sample.DeviceKey,out rule)||rule.Enabled);
         }
         internal void Snooze(UiBatteryNotice notice,DateTime now,int minutes) {
             if(notice==null || notice.Level>3 || notice.Level<1 || !(minutes==10 || minutes==30 || minutes==60)) return;
@@ -90,7 +112,10 @@ namespace JiGe {
 
     internal sealed class UiNotificationCenter : IDisposable {
         readonly UiNotificationPolicy policy=new UiNotificationPolicy();
-        readonly Queue<UiBatteryNotice> queue=new Queue<UiBatteryNotice>();
+        readonly List<UiBatteryNotice> queue=new List<UiBatteryNotice>();
+        readonly Timer retry=new Timer{Interval=300};
+        bool replacing, suppressRetry;
+        readonly HashSet<string> detached=new HashSet<string>();
         readonly Func<Rectangle> area;
         readonly Func<UiBatteryNotice,NoticeVisualContext> visual;
         readonly Func<Rectangle,Rectangle,Size,Bitmap> capture;
@@ -100,14 +125,17 @@ namespace JiGe {
         SoundPlayer audio;
         MemoryStream wave;
         bool lastGame, disposed;
-        internal UiNotificationCenter(Func<Rectangle> workingArea=null,Func<UiBatteryNotice,NoticeVisualContext> visualContext=null,Func<Rectangle,Rectangle,Size,Bitmap> noticeCapture=null) { area=workingArea;visual=visualContext;capture=noticeCapture; }
+        internal UiNotificationCenter(Func<Rectangle> workingArea=null,Func<UiBatteryNotice,NoticeVisualContext> visualContext=null,Func<Rectangle,Rectangle,Size,Bitmap> noticeCapture=null) { area=workingArea;visual=visualContext;capture=noticeCapture;
+            retry.Tick+=delegate{retry.Stop();ShowNext();};
+        }
         internal void UpdateMode(DateTime nowUtc,UiNotificationOptions opts,bool gameMode) {
             if(disposed || opts==null) return;
             options=opts;
             bool muted=opts.DoNotDisturb || !opts.Enabled;
             if(muted || (gameMode && !lastGame)) {
-                queue.Clear();
-                if(current!=null) current.Close();
+                retry.Stop();queue.Clear();detached.Clear();policy.ForgetPending();
+                suppressRetry=true;
+                try{if(current!=null)current.Close();}finally{suppressRetry=false;}
             }
             if(muted || !opts.Sound || opts.Volume==0 || (gameMode && !opts.GameSound)) StopSound();
             if(muted) policy.DiscardMissed();
@@ -115,7 +143,7 @@ namespace JiGe {
                 int missed=policy.TakeMissed();
                 if(missed>0 && !muted) {
                     var syntheticTitle=new UiBatterySample("","游戏期间",nowUtc,missed,null);
-                    queue.Enqueue(new UiBatteryNotice(syntheticTitle,0,true,false));
+                    queue.Add(new UiBatteryNotice(syntheticTitle,0,true,false));
                 }
             }
             lastGame=gameMode;
@@ -123,29 +151,64 @@ namespace JiGe {
         }
         internal void Evaluate(IEnumerable<UiBatterySample> samples,DateTime nowUtc,UiNotificationOptions opts,bool gameMode) {
             if(disposed || opts==null) return;
+            replacing=true;
+            try{
             UpdateMode(nowUtc,opts,gameMode);
             foreach(var notice in policy.Evaluate(samples,nowUtc,opts,gameMode)) {
                 if(notice.Level<1 || notice.Level>3)continue;
                 if(notice.Sound) Play(opts.Volume,notice.Level);
                 if(notice.Popup) {
-                    if(queue.Count>=6) queue.Dequeue();
-                    queue.Enqueue(notice);
+                    QueuePopup(notice);
                 }
             }
+            }finally{replacing=false;}
             ShowNext();
+        }
+        void QueuePopup(UiBatteryNotice notice) {
+            policy.Pending(notice,true);
+            int index=queue.FindIndex(x=>x.Sample.DeviceKey==notice.Sample.DeviceKey);
+            if(index<0)queue.Add(notice);else queue[index]=notice;
         }
         Rectangle ScreenArea() {
             try { return area!=null?area():Screen.PrimaryScreen.WorkingArea; }
             catch(InvalidOperationException) { return Screen.PrimaryScreen.WorkingArea; }
         }
         void ShowNext() {
-            if(disposed || current!=null || queue.Count==0 || options==null || options.DoNotDisturb || !options.Enabled)return;
-            var notice=queue.Dequeue();
-            if(notice.Level>3){ShowNext();return;}
-            if(notice.Level==0)current=new BatteryNoticeWindow(notice,ScreenArea(),options.Corner,options.Seconds);
-            else {var ctx=visual==null?null:visual(notice);if(visual!=null&&ctx==null){ShowNext();return;}current=new LowBatteryNoticeWindow(notice,ctx,ScreenArea(),options.Corner,options.Seconds,lastGame,minutes=>policy.Snooze(notice,DateTime.UtcNow,minutes),capture);}
-            current.FormClosed+=delegate { current=null; ShowNext(); };
-            current.Show();
+            if(disposed||replacing||suppressRetry||current!=null||options==null||options.DoNotDisturb||!options.Enabled)return;
+            retry.Stop();
+            // One stale device must not prevent other devices from showing their notices.
+            for(int remaining=queue.Count;remaining>0;remaining--){
+                var notice=queue[0];queue.RemoveAt(0);
+                var key=notice.Sample.DeviceKey;
+                if(!policy.Eligible(notice,options,lastGame)){
+                    policy.Pending(notice,false);detached.Remove(key);continue;
+                }
+                if(notice.Level==0)current=new BatteryNoticeWindow(notice,ScreenArea(),options.Corner,options.Seconds);
+                else {
+                    // No stale popups. A new valid sample can still retry after expiry.
+                    if(notice.Sample.TimeUtc<DateTime.UtcNow.AddMinutes(-3)){detached.Remove(key);continue;}
+                    var ctx=visual==null?null:visual(notice);
+                    if(visual!=null&&ctx==null){queue.Add(notice);continue;}
+                    bool fallback=detached.Remove(key);
+                    if(fallback && ctx!=null)ctx=new NoticeVisualContext{Ui=ctx.Ui,Work=ctx.Work,Scale=ctx.Scale,
+                        Kind=ctx.Kind,Id=ctx.Id,Animate=false,FallbackDark=ctx.FallbackDark};
+                    current=new LowBatteryNoticeWindow(notice,ctx,ScreenArea(),options.Corner,options.Seconds,lastGame,
+                        minutes=>policy.Snooze(notice,DateTime.UtcNow,minutes),capture);
+                    policy.Pending(notice,false);
+                }
+                var shown=current;
+                shown.FormClosed+=delegate {
+                    current=null;
+                    if(disposed||suppressRetry)return;
+                    var low=shown as LowBatteryNoticeWindow;
+                    if(low!=null&&!low.Settled&&policy.Eligible(notice,options,lastGame)){
+                        detached.Add(key);QueuePopup(notice);retry.Start();return;
+                    }
+                    ShowNext();
+                };
+                shown.Show();return;
+            }
+            if(queue.Count!=0)retry.Start();
         }
         internal void Preview(int volume) { if(!disposed) Play(volume,2); }
         void StopSound() {
@@ -163,7 +226,7 @@ namespace JiGe {
             try { audio.Play(); } catch(InvalidOperationException) {} catch(TimeoutException) {} catch(IOException) {}
         }
         public void Dispose() {
-            disposed=true; queue.Clear();
+            disposed=true;retry.Stop();retry.Dispose();queue.Clear();
             if(current!=null) current.Close();
             StopSound();
         }

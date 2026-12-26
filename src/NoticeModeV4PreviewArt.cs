@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -115,8 +115,32 @@ namespace JiGe{
    var d=new RectangleF(rect.X+.8f,rect.Y+.8f,rect.Width-1.6f,rect.Height-1.6f);
    return ThemeOutline(d,FrameRadius(d,Math.Min(rect.Width,rect.Height)/2),ui.WidgetTheme);
   }
+  static void DrawStarNotice(Graphics g,RectangleF final,RectangleF dockRect,float t,string kind,string name,int pct,int severity){
+   var r=Rectangle.Round(final);if(r.Width<20||r.Height<20)return;
+   using(var card=new Bitmap(r.Width,r.Height,PixelFormat.Format32bppArgb)){
+    using(var cg=Graphics.FromImage(card)){
+      cg.Clear(Color.Transparent);cg.SmoothingMode=SmoothingMode.None;
+      StarSkin.Box(cg,new Rectangle(1,1,r.Width-2,r.Height-2),Color.FromArgb(216,StarSkin.Bg),StarSkin.Border,4);
+      StarSkin.Glyph(cg,kind=="keyboard"?1:kind=="audio"?2:0,15,30,3,StarSkin.Pale);
+      StarSkin.T(cg,severity==3?"电量紧急":severity==2?"电量警告":"低电量提醒",StarSkin.Dim,new Rectangle(62,6,r.Width-70,21),12);
+      StarSkin.T(cg,name,StarSkin.Pale,new Rectangle(62,28,Math.Max(10,r.Width-158),23),16,true);
+      StarSkin.T(cg,severity==3?"请立即充电":"建议充电",StarSkin.Dim,new Rectangle(62,53,Math.Max(10,r.Width-158),24),12);
+      StarSkin.Digits(cg,pct+"%",new Rectangle(r.Width-93,27,79,34),3,severity==3?StarSkin.Pink:StarSkin.Cyan);
+      StarSkin.PixStar(cg,r.Width-14,11,1);
+    }
+    var save=g.Save();g.SmoothingMode=SmoothingMode.None;g.InterpolationMode=InterpolationMode.NearestNeighbor;
+    int step=6;float q=NoticeSmooth(t);var origin=new PointF(dockRect.Left+r.Width/2, dockRect.Top+dockRect.Height/2);
+    if(t>=.999f)g.DrawImageUnscaled(card,r.Location);
+    else for(int y=0;y<r.Height;y+=step)for(int x=0;x<r.Width;x+=step){
+      int bw=Math.Min(step,r.Width-x),bh=Math.Min(step,r.Height-y);float age=q*1.25f-(r.Width-x)/(float)r.Width*.82f-(y/step%4)*.017f;
+      if(age>.095f)g.DrawImage(card,new Rectangle(r.X+x,r.Y+y,bw,bh),new Rectangle(x,y,bw,bh),GraphicsUnit.Pixel);
+      else if(age>=0&&card.GetPixel(Math.Min(r.Width-1,x+bw/2),Math.Min(r.Height-1,y+bh/2)).A>0){int z=age<.035f?2:4;StarSkin.F(g,(x/step+y/step)%2==0?StarSkin.Cyan:StarSkin.Pink,r.X+x,r.Y+y,Math.Min(z,bw),Math.Min(z,bh));}
+    }g.Restore(save);
+   }
+  }
   internal static void DrawNoticeModeB(Graphics g,Image backdrop,RectangleF final,RectangleF dockRect,DockV2Device[] selected,string id,float t,WidgetUiPreferences ui,bool dark,string kind,string name,int pct,int severity){
    if(t<=0)return;t=Math.Min(1,t);
+   if(ui.WidgetTheme==13){DrawStarNotice(g,final,dockRect,t,kind,name,pct,severity);return;}
    var ink=ThemeCatalog.Foreground(ui,dark?Color.White:Color.FromArgb(29,47,65));
    // The original dock cap is the source of the new round lobe. Its own texture
    // and glyph continue to be painted independently, unchanged, over the join.

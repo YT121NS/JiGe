@@ -13,13 +13,13 @@ namespace JiGe {
   bool updateBusy,manualUpdateFallback;
   string updateStatus;
   Button updateNow,updateLater,updateCheck;
-  Label updateState;
-  ReleaseUpdater Source {get {return UpdateSource??(UpdateSource=new ReleaseUpdater());}}
+  Label updateState; ReleaseUpdatePopup releasePopup;
+  ReleaseUpdater Source {get {return UpdateSource??(UpdateSource=ApplicationPaths.Isolated?new ReleaseUpdater(ReleaseUpdater.ReleaseRepository,Program.Version,new StaticReleaseTransport()):new ReleaseUpdater());}}
   internal bool GameDefersUpdate(){if(UpdateGame!=null)return UpdateGame(); var note=UiNotificationOptions.Load();return (manualGameState!=null&&manualGameState())||GameModeDetector.IsGameForeground(Handle,note.GameProcesses,true);}
   bool IsUpdateInstalled(){return UpdateInstalled!=null?UpdateInstalled():ReleaseUpdater.Installed(AppDomain.CurrentDomain.BaseDirectory);}
   void RefreshUpdateControls(){
    if(updateState==null||updateState.IsDisposed)return;
-   updateState.Text=updateStatus??(Source.Configured?"可检查最新正式版本":"未配置更新源");
+   updateState.Text=updateStatus??(ApplicationPaths.Isolated?"候选版 · 可检查正式版本，不自动安装":Source.Configured?"可检查最新正式版本":"未配置更新源");
    updateCheck.Enabled=!updateBusy;
    updateNow.Text=manualUpdateFallback?"打开发布页":"立即更新";
    updateNow.Visible=PendingUpdate!=null||manualUpdateFallback;
@@ -36,7 +36,7 @@ namespace JiGe {
    card.Resize+=delegate{fit();};fit();
    updateCheck.Click+=async delegate{await CheckForUpdate();};
    updateLater.Click+=delegate{PendingUpdate=null;manualUpdateFallback=false;updateStatus="已稍后提醒，可手动检查更新";RefreshUpdateControls();};
-   updateNow.Click+=async delegate{if(manualUpdateFallback){Launch("https://github.com/YT121NS/JiGe/releases",null);return;}await DownloadApprovedUpdate();};
+   updateNow.Click+=delegate{if(manualUpdateFallback){Launch("https://github.com/YT121NS/JiGe/releases",null);return;}ShowReleaseUpdate(PendingUpdate);};
    RefreshUpdateControls();
   }
   internal async Task CheckForUpdate(){
@@ -47,23 +47,15 @@ namespace JiGe {
    catch(ReleaseRateLimitException ex){manualUpdateFallback=true;updateStatus=ex.UserMessage;}
    catch(Exception){manualUpdateFallback=true;updateStatus="检查失败，请检查网络或稍后重试";}
    finally{updateBusy=false;RefreshUpdateControls();}
+   if(PendingUpdate!=null&&!GameDefersUpdate())ShowReleaseUpdate(PendingUpdate);
   }
-  internal async Task DownloadApprovedUpdate(){
-   var release=PendingUpdate;if(updateBusy||release==null)return;
-   updateBusy=true;updateStatus="正在下载并核验安装包…";RefreshUpdateControls();
-   string file=null;
-   try{string folder=Path.Combine(Path.GetTempPath(),"JiGe-Updates",Guid.NewGuid().ToString("N"));
-    file=await Task.Run(()=>Source.Fetch(release,folder));updateStatus="安装包已下载，SHA-256 校验通过";
-    if(InstallApproved!=null){InstallApproved(file);}
-    else if(GameDefersUpdate())updateStatus="下载完成；游戏结束后可重新检查更新";
-    else if(!IsUpdateInstalled()){MessageBox.Show(this,"解压版不会自动覆盖。已核验的安装包位于：\r\n"+file,"几格 · 下载完成",MessageBoxButtons.OK,MessageBoxIcon.Information);}
-    else if(MessageBox.Show(this,"安装包已核验。现在退出几格并打开安装向导吗？如有其他几格窗口，请一并正常退出。安装时会保留配置与电量历史。","几格 · 确认更新",MessageBoxButtons.YesNo,MessageBoxIcon.Question)==DialogResult.Yes){
-     ReleaseUpdater.Verify(release,file); ReleaseUpdateLauncher.Launch(file); Application.Exit();
-    }
-    else updateStatus="安装包已核验，稍后可重新检查更新";
-   }catch(Exception){updateStatus="下载或校验失败，未运行安装包；请重试";}
-   finally{updateBusy=false;RefreshUpdateControls();}
+  internal void ShowReleaseUpdate(UpdateRelease release){
+   if(release==null||GameDefersUpdate())return;if(releasePopup!=null&&!releasePopup.IsDisposed){releasePopup.Activate();return;}
+   PendingUpdate=release;updateStatus="发现新版本 "+release.Version;RefreshUpdateControls();
+   releasePopup=new ReleaseUpdatePopup(release,Program.Version,Source,dark,InstallApproved!=null,IsUpdateInstalled,GameDefersUpdate,file=>{if(InstallApproved!=null){InstallApproved(file);return;}ReleaseUpdater.Verify(release,file);ReleaseUpdateLauncher.LaunchSilent(file,AppDomain.CurrentDomain.BaseDirectory);Application.Exit();});
+   releasePopup.FormClosed+=delegate{releasePopup=null;};UpdatePopupLook.CenterOn(releasePopup,this);releasePopup.Show(this);
   }
+  internal Task DownloadApprovedUpdate(){ShowReleaseUpdate(PendingUpdate);return Task.FromResult(0);}
  }
  internal sealed partial class Widget {
   Timer updateScheduler;
@@ -86,7 +78,7 @@ namespace JiGe {
     tray.BalloonTipTitle="几格 · 发现新版本 "+release.Version;
     tray.BalloonTipText="打开控制面板的「关于几格」检查并选择是否更新。";
     tray.BalloonTipIcon=ToolTipIcon.Info;
-    tray.BalloonTipClicked+=delegate{OpenControlPanel();controlPanel.Navigate(6);};
+    tray.BalloonTipClicked+=delegate{OpenControlPanel();if(controlPanel!=null){controlPanel.Navigate(6);controlPanel.ShowReleaseUpdate(release);}};
     tray.ShowBalloonTip(5000);
    };
    updateScheduler.Start();Disposed+=delegate{updateScheduler.Dispose();};

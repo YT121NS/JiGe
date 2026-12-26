@@ -10,7 +10,7 @@ using System.Security.Cryptography;
 using Microsoft.Win32;
 namespace JiGe {
  internal sealed class UpdateRelease {
-  internal Version Version; internal Uri Asset; internal string Name, Digest; internal long Size;
+  internal Version Version; internal Uri Asset; internal string Name, Digest, Notes; internal long Size;
  }
  internal interface IReleaseTransport {
   string Metadata(Uri address);
@@ -109,14 +109,15 @@ namespace JiGe {
     var digest=Field(asset,"digest") as string;var url=Field(asset,"browser_download_url") as string;long size;
     if(!Object.Equals(Field(asset,"state"),"uploaded") || url!=expected || digest==null || !Regex.IsMatch(digest,@"^sha256:[0-9a-fA-F]{64}$") ||
        !Int64.TryParse(Convert.ToString(Field(asset,"size")),out size) || size<1 || size>MaximumAsset)throw new InvalidDataException("新版安装包的来源、大小或 SHA-256 校验信息不完整");
-    return new UpdateRelease{Version=newVersion,Asset=new Uri(url),Name=name,Digest=digest.Substring(7),Size=size};
+    return new UpdateRelease{Version=newVersion,Asset=new Uri(url),Name=name,Digest=digest.Substring(7),Size=size,Notes=ReleaseNotes.Normalize(Field(json,"body") as string)};
    }
    throw new InvalidDataException("新版尚未提供可信安装包");
   }
-  internal string Fetch(UpdateRelease release,string folder){
+  internal string Fetch(UpdateRelease release,string folder){return Fetch(release,folder,null,System.Threading.CancellationToken.None);}
+  internal string Fetch(UpdateRelease release,string folder,IProgress<long> progress,System.Threading.CancellationToken token){
    Directory.CreateDirectory(folder);var file=Path.Combine(folder,release.Name);var partial=file+".part";
    try {
-    using(var output=new FileStream(partial,FileMode.CreateNew,FileAccess.Write,FileShare.None))transport.Download(release.Asset,output,release.Size);
+    using(var output=new FileStream(partial,FileMode.CreateNew,FileAccess.Write,FileShare.None))using(var monitor=new UpdateProgressStream(output,progress,token)){token.ThrowIfCancellationRequested();transport.Download(release.Asset,monitor,release.Size);}token.ThrowIfCancellationRequested();
     Verify(release,partial);
     File.Move(partial,file);return file;
    }catch{if(File.Exists(partial))File.Delete(partial);throw;}

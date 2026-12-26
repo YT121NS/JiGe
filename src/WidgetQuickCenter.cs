@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Collections.Generic;
@@ -108,7 +108,7 @@ namespace JiGe {
             var context=new QuickDeviceContext {
                 Id=device.Id,Name=UiName(device),FullName=device.Name,Kind=device.Kind,
                 Level=WidgetDevice.HasReliableDisplayLevel(device,device.Last)?device.Last.Level:"未知",Charge=device.Last.Charge,Transport=device.Transport,
-                Cached=device.Cached || device.Failures>0, F1=device.Id==F1Activity.DisplayId,IconStyle=ui.IconStyle,
+                Cached=device.Cached || device.Failures>0, F1=device.Id==F1Activity.DisplayId,IconStyle=ui.IconStyle,WarningColors=ui.UseWarningColors,
                 RingAccent=WidgetDevice.HasReliableDisplayLevel(device,device.Last)?ThemeCatalog.Ring(device.Last,device.Failures,ui,false,device.Kind,DevicePowerFrame(device).Alpha,OrderedTiles().FindIndex(d=>d.Id==device.Id)):
                     ThemeCatalog.DeviceAccent(ui,OrderedTiles().FindIndex(d=>d.Id==device.Id),device.Kind)
             };
@@ -149,12 +149,13 @@ namespace JiGe {
                     }
                 }
                 else {
-                    var tile=VisualTileHit(e.Location);
+                    var tile=ui.WidgetTheme==13&&ui.Layout==3&&activeLayout!=null&&activeLayout.Columns==1&&!motion.IsRunning?
+                        MiniHitRouting.StarVerticalPress(tiles,logical,width,height,ui.ShowPercent,uiPages>1):VisualTileHit(e.Location);
                     if(tile!=null){id=tile.Device.Id;dedicated=IsModernMini(tile.Device);}
-                    else if(logical.X>-10000)id=MiniHitRouting.Nearest(tiles.Where(t=>t.Alpha>.01f).Select(t=>
+                    else if(ui.WidgetTheme!=13&&logical.X>-10000)id=MiniHitRouting.Nearest(tiles.Where(t=>t.Alpha>.01f).Select(t=>
                         new MiniHitTarget(t.Device.Id,new PointF(t.X,t.Y+60))),logical);
                 }
-                if(id==null) {var fallback=DefaultMiniDevice();if(fallback!=null)id=fallback.Id;}
+                if(id==null&&ui.WidgetTheme==13){miniPress.Cancel();return;}if(id==null) {var fallback=DefaultMiniDevice();if(fallback!=null)id=fallback.Id;}
             }
             if(!page&&id!=null){var pressed=OrderedTiles().FirstOrDefault(d=>d.Id==id);dedicated=IsModernMini(pressed);if(pressed!=null&&pressed.IsAudio)WarmAudioOnPress();}
             miniPress.Begin(id,pointer,e.Clicks,page,dedicated);
@@ -215,7 +216,13 @@ namespace JiGe {
                 CloseQuickCenter();if(same)return;
             }
             QuickAudioPrepared preparedAudio=null;
-            if(dedicated&&context.Audio){
+            Task<QuickAudioPrepared> delayedStarAudio=null;
+            if(dedicated&&context.Audio&&ui.WidgetTheme==13){
+                // Begin the existing morph at once. A cold endpoint read must not
+                // delay the first frame. Unavailable values stay disabled/unknown
+                // until the coherent snapshot has completed.
+                preparedAudio=QuickCenter.M7NonBlockingAudioStart(AudioWarm.ForOpen(),out delayedStarAudio);
+            }else if(dedicated&&context.Audio){
                 preparedAudio=await WaitPreparedAudio(context.Id,allowGame);
                 if(preparedAudio==null||closing||IsDisposed)return;
                 // Re-check the audio tile after any asynchronous attach/detach and keep
@@ -236,9 +243,10 @@ namespace JiGe {
             var panel=new QuickCenter(rows,userHidden,forceGame,note.DoNotDisturb,ToggleVisibility,ForceGameMode,
                 delegate {var value=UiNotificationOptions.Load(); value.DoNotDisturb=!value.DoNotDisturb; if(value.Save()){notificationOptions=value;notificationOptionsTime=UiNotificationOptions.Updated();}else{SetUiFeedback("设置未能保存");ReloadNotificationOptions();}if(quickCenter!=null&&!quickCenter.IsDisposed)quickCenter.SyncDndState(notificationOptions.DoNotDisturb);},
                 QueueRefresh,OpenControlPanel,async name=>{SetUiFeedback("音频 · "+name); await RefreshAudioWidget();},
-                delegate {ui.WindowClickThrough=false; CommitWidgetUi();}, point=>!dedicated && Visible && (Bounds.Contains(point) || NormalDock().Contains(point)),MotionAllowed && ui.Motion>=1,context:context,dedicated:dedicated,luxury:ui.WidgetTheme);
+                delegate {ui.WindowClickThrough=false; CommitWidgetUi();}, point=>!dedicated && Visible && (Bounds.Contains(point) || NormalDock().Contains(point)),MotionAllowed && ui.Motion>=1,context:context,observeOutside:!candidateLiveCheck,dedicated:dedicated,luxury:ui.WidgetTheme);
 #endif
             if(preparedAudio!=null){panel.ApplyPreparedAudio(preparedAudio);panel.AudioWarmInvalidate=()=>AudioWarm.Invalidate();}quickCenter=panel;
+            if(delayedStarAudio!=null)CompleteStarAudioAsync(panel,device.Id,delayedStarAudio);
             panel.FormClosed+=delegate {if(panel.OutsideDismissed){lastQuickOutside=DateTime.UtcNow;lastQuickOutsidePoint=Cursor.Position;} if(ReferenceEquals(quickCenter,panel))quickCenter=null;};
             if(dedicated) {
                 if(!(allowGame&&gameActive) && StartDedicatedPanel(panel,device,context))return;
@@ -263,12 +271,19 @@ namespace JiGe {
             panel.BringToFront();
             if(!panel.IsDisposed&&!panel.Disposing)panel.Activate();
         }
+        async void CompleteStarAudioAsync(QuickCenter pane,string id,Task<QuickAudioPrepared> read){
+            try{
+                var prepared=await read;
+                if(closing||IsDisposed||pane.IsDisposed||pane.Disposing||!ReferenceEquals(quickCenter,pane)||pane.ContextId!=id)return;
+                pane.ApplyPreparedAudio(prepared);
+            }catch(InvalidOperationException){}catch(System.Runtime.InteropServices.COMException){}catch(System.OperationCanceledException){}
+        }
         void ShowStandaloneMini(QuickCenter panel){
             Point pointer=Cursor.Position;
             Rectangle entry=Visible?NormalDock():Rectangle.Empty;
             Rectangle work=entry.IsEmpty?Screen.FromPoint(pointer).WorkingArea:Screen.FromRectangle(entry).WorkingArea;
-            panel.ApplyDedicatedScale(Math.Min(dpi,Math.Min(work.Width/(panel.Width*.9f),work.Height/(panel.Height*.9f))));
-            int gap=Math.Max(3,Pixels(5));
+            panel.ApplyDedicatedScale(panel.FitMiniScale(dpi,work.Size));
+            int gap=Math.Max(3,(int)Math.Round(5*dpi));
             miniSide=QuickCenterPlacement.SelectSide(panel.Size,work,entry,miniSide,gap);
             panel.ConfigurePlacement(work,entry,miniSide,pointer,gap);
             panel.ShowStandaloneDedicated();
@@ -276,12 +291,14 @@ namespace JiGe {
         void SyncOpenMiniDevice(){
             if(quickCenter==null||quickCenter.IsDisposed||quickCenter.ContextId==null)return;
             var current=OrderedTiles().FirstOrDefault(d=>d.Id==quickCenter.ContextId);
-            if(current!=null)quickCenter.SyncDevice(MiniContext(current));
+            if(current!=null)quickCenter.SyncDevice(MiniContext(current));else quickCenter.SyncStarDisconnected();
         }
         void UpdateTraySummary() {
             string summary=GameVisualSuspended?String.Join(" · ",OrderedTiles().Where(d=>!d.IsAudio && d.Last!=null).Take(3).Select(d=>UiName(d)+" "+d.Last.Level+(d.Last.Cached?"*":"")).ToArray()):String.Join(" · ",tiles.Where(t=>t.Reading!=null && !t.Device.IsAudio).Take(3)
                 .Select(t=>UiName(t.Device)+" "+t.Reading.Level+(t.Reading.Cached?"*":"")).ToArray());
             if(String.IsNullOrWhiteSpace(summary))summary="几格 · 桌面电量";
+            if(ui!=null&&ui.ThemeWarning.Length>0)summary=ui.ThemeWarning+" · "+summary;
+            else if(ui!=null&&ui.LocalSkin!=null)summary=ui.SkinName+" · "+summary;
             if(summary.Length>61)summary=summary.Substring(0,Char.IsHighSurrogate(summary[59])?59:60)+'…';
             if(tray.Text!=summary) tray.Text=summary;
         }
@@ -363,6 +380,7 @@ namespace JiGe {
         }
     }
     internal sealed class QuickDeviceContext {
+        internal bool WarningColors=true;
         internal string Id,Name,FullName,Kind,Level,Charge,Transport; internal int IconStyle;
         internal Color RingAccent;
         internal bool Cached,F1;
@@ -448,7 +466,7 @@ namespace JiGe {
             if(IsDisposed||Disposing)return;
             EnforceDedicatedSize();
             if(IsDisposed||Disposing)return;
-            if(luxuryTheme==0)EnableAppleLiveBackdrop(IntPtr.Zero);
+            if(luxuryTheme==0)CaptureOpeningBackdrop();
             if(IsDisposed||Disposing)return;
             if(!motionEnabled)ReadyDedicated();
         }
@@ -465,13 +483,13 @@ namespace JiGe {
         internal Action DedicatedLayoutChanged;
         internal void StopDedicatedDpiResize(){dedicatedDpiResize.Stop();dedicatedDpiClock.Stop();}
         void StartDedicatedDpiResize(){
-            if(!dedicated||context==null||!context.Mouse||!dedicatedReady||IsDisposed)return;
+            if(StarLive||!dedicated||context==null||!context.Mouse||!dedicatedReady||IsDisposed)return;
             if(Math.Abs(requestedDpiTop-dedicatedDpiTop)<.01f){ApplyDedicatedDpiTop(requestedDpiTop);return;}
             if(!motionEnabled){ApplyDedicatedDpiTop(requestedDpiTop);return;}
             resizeDpiFrom=dedicatedDpiTop;dedicatedDpiClock.Restart();dedicatedDpiResize.Start();
         }
         void RequestedDedicatedDpiRows(bool hasRows){
-            dedicatedDpiHasRows=hasRows;requestedDpiTop=hasRows?FullDpiTop:CompactDpiTop;
+            if(StarLive)return;dedicatedDpiHasRows=hasRows;requestedDpiTop=hasRows?FullDpiTop:CompactDpiTop;
             if(dedicatedReady)StartDedicatedDpiResize();
             else if(!hasRows) dpiButtons.Visible=false;
         }
@@ -499,11 +517,17 @@ namespace JiGe {
             for(int j=0;j<utility.Length;j++)commonControls[utility[j]].SetBounds((int)Math.Round((20+j*87)*s),(int)Math.Round((top+64)*s),(int)Math.Round(79*s),(int)Math.Round(64*s));
         }
         internal void EnforceDedicatedSize(){if(dedicated && !dedicatedExpected.IsEmpty && ClientSize!=dedicatedExpected)ClientSize=dedicatedExpected;}
+        // All mini windows use the liquid-glass 100% reference, independent of widget zoom.
+        internal float FitMiniScale(float displayDpi,Size available){
+            return Math.Min(displayDpi,Math.Min(available.Width/(380*.90f),available.Height/(dedicatedBaseHeight*.90f)));
+        }
         internal void ApplyDedicatedScale(float scale){
             if(!dedicated||dedicatedScaled)return;dedicatedScaled=true;
-            scale=Math.Max(.75f,Math.Min(2.5f,scale));
+            scale=Math.Max(.35f,Math.Min(2.5f,scale));
+
             scale*=.90f; dedicatedUiScale=scale;
             dedicatedExpected=new Size((int)Math.Round(380*scale),(int)Math.Round(dedicatedBaseHeight*scale));
+            if(StarLive){StarMiniScale.Apply(starView,dedicatedExpected);ClientSize=dedicatedExpected;return;}
             if(Math.Abs(scale-1)<.001f)return;
             // Explicit DIP conversion avoids WinForms offscreen/monitor autoscale changing geometry twice.
             foreach(Control c in Controls) {
@@ -520,7 +544,7 @@ namespace JiGe {
         internal Color DedicatedBackground {get{return bg;}}
         internal int DedicatedLuxuryTheme {get{return luxuryTheme;}}
         bool dedicatedSnapshotSuppressRing;
-        internal Bitmap DedicatedBackdropSnapshot(){if(luxuryTheme==0){EnsureAppleMaterial();return appleMaterial==null?null:(Bitmap)appleMaterial.Clone();}EnsureLuxuryBackdrop();return (Bitmap)(luxuryMotionBackdrop??luxuryBackdrop).Clone();}
+        internal Bitmap DedicatedBackdropSnapshot(){if(StarLive)return SnapshotDedicated();if(luxuryTheme==0){EnsureAppleMaterial();return appleMaterial==null?null:(Bitmap)appleMaterial.Clone();}EnsureLuxuryBackdrop();return (Bitmap)(luxuryMotionBackdrop??luxuryBackdrop).Clone();}
         internal Bitmap DedicatedRingSnapshot(){
             int r=(int)Math.Ceiling(DedicatedRingRadius+7);var b=new Bitmap(r*2,r*2,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
             using(var g=Graphics.FromImage(b)){g.SmoothingMode=SmoothingMode.AntiAlias;var p=new PointF(r,r);
@@ -556,11 +580,11 @@ namespace JiGe {
             presentingDedicated=true;
             try{
                 ResetDedicatedActionHover();dedicatedReady=true;
-                ActivateMiniPerimeter(true);
+                if(!StarLive)ActivateMiniPerimeter(true);
                 if(IsDisposed||Disposing)return;
-                Opacity=1;
+                if(!StarLive)Opacity=1;
                 if(IsDisposed||Disposing)return;
-                if(appleLiveEnabled)appleBackdropTimer.Start();
+                
                 if(observeOutside){
                     BringToFront();
                     if(IsDisposed||Disposing)return;
@@ -571,12 +595,17 @@ namespace JiGe {
                 StartDedicatedDpiResize();
                 if(pendingAudioContext!=null){var next=pendingAudioContext;pendingAudioContext=null;SyncDevice(next);}
                 StartHostedAudio();
+                SyncStarAudio();if(StarLive)PresentStarLive();
             }finally{presentingDedicated=false;}
         }
         // Supply a coherent, complete endpoint/volume snapshot before the first native
         // handle paint and before DedicatedPanelHost captures its initial animation image.
         internal Action AudioWarmInvalidate;
         void InvalidateWarmAudio(){if(AudioWarmInvalidate!=null)AudioWarmInvalidate();}
+        internal static QuickAudioPrepared M7NonBlockingAudioStart(Task<QuickAudioPrepared> read,out Task<QuickAudioPrepared> delayed){
+            if(read.Status==TaskStatus.RanToCompletion){delayed=null;return read.Result;}
+            delayed=read;return QuickAudioPrepared.Unavailable();
+        }
         internal void ApplyPreparedAudio(QuickAudioPrepared data){
             if(data==null||outputs==null||IsDisposed)return;
             BeginControlUpdate();
@@ -616,10 +645,10 @@ namespace JiGe {
                 }finally{audioContentStarting=false;if(!audioContentStarted&&dedicatedReady&&!IsDisposed)StartHostedAudio();}
             });
         }
-        internal void ConcealDedicated(){ConcealMiniPerimeter();appleBackdropTimer.Stop();if(dedicatedReady)audioUiEpoch++;dedicatedReady=false;StopDedicatedDpiResize();if(!IsDisposed){ResetDedicatedActionHover();Opacity=0;}}
+        internal void ConcealDedicated(){ConcealStarLive();ConcealMiniPerimeter();if(dedicatedReady)audioUiEpoch++;dedicatedReady=false;StopDedicatedDpiResize();if(!IsDisposed){ResetDedicatedActionHover();Opacity=0;}}
         internal void DisposeDedicated(){dedicatedForced=true;DedicatedClose=null;CloseWhenReady();}
         internal Bitmap SnapshotDedicated(bool suppressRing=false){
-            dedicatedSnapshotSuppressRing=suppressRing;try{
+            if(StarLive){var m=starView as V7Mini;var a=starView as V74AudioPanel;if(m!=null)m.SuppressTransitionRocket=suppressRing;if(a!=null)a.SuppressTransitionRocket=suppressRing;try{return StarLiveSnapshot();}finally{if(m!=null)m.SuppressTransitionRocket=false;if(a!=null)a.SuppressTransitionRocket=false;}}dedicatedSnapshotSuppressRing=suppressRing;try{
             using(var raw=new Bitmap(Width,Height)){
                 DrawToBitmap(raw,new Rectangle(Point.Empty,raw.Size));var b=new Bitmap(Width,Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
                 // Snapshot uses the same antialiased perimeter as the final
@@ -636,7 +665,7 @@ namespace JiGe {
         internal Bitmap SnapshotAudioWithoutRing(Bitmap full){
             // Only the header changes; the full native panel, particularly its two
             // audio selectors and sliders, need not be drawn a second time.
-            if(full==null||dedicatedHeader==null)return SnapshotDedicated(true);
+            if(StarLive)return SnapshotDedicated(true);if(full==null||dedicatedHeader==null)return SnapshotDedicated(true);
             var b=(Bitmap)full.Clone();dedicatedSnapshotSuppressRing=true;
             try{using(var header=new Bitmap(dedicatedHeader.Width,dedicatedHeader.Height)){
                     dedicatedHeader.DrawToBitmap(header,new Rectangle(Point.Empty,header.Size));
@@ -651,7 +680,7 @@ namespace JiGe {
         int placementGap;
         internal bool OutsideDismissed {get;private set;}
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
-        readonly Color ink,bg,card,dim; readonly int luxuryTheme; Bitmap luxuryBackdrop,luxuryMotionBackdrop;readonly Timer luxuryMotionTimer=new Timer{Interval=16};readonly GlassMotionTracker luxuryMotion=new GlassMotionTracker();GlassMotionFrame currentLuxuryFrame;readonly System.Diagnostics.Stopwatch luxuryClock=System.Diagnostics.Stopwatch.StartNew();readonly HashSet<Control> luxuryWired=new HashSet<Control>(); Color LuxuryAccent {get{return luxuryTheme==0?DedicatedPanelArt.Teal:LuxuryMiniSkin.Gold(luxuryTheme);}}
+        readonly Color ink,bg,card,dim; readonly int luxuryTheme; Bitmap luxuryBackdrop,luxuryMotionBackdrop;readonly Timer luxuryMotionTimer=new Timer{Interval=16};readonly GlassMotionTracker luxuryMotion=new GlassMotionTracker();GlassMotionFrame currentLuxuryFrame;readonly System.Diagnostics.Stopwatch luxuryClock=System.Diagnostics.Stopwatch.StartNew();readonly HashSet<Control> luxuryWired=new HashSet<Control>(); Color LuxuryAccent {get{return luxuryTheme==13?StarSkin.Cyan:luxuryTheme==0?DedicatedPanelArt.Teal:LuxuryMiniSkin.Gold(luxuryTheme);}}
         readonly ComboBox outputs;
         readonly Button apply;
         readonly Label status;
@@ -659,7 +688,7 @@ namespace JiGe {
         readonly Button mute;
         ComboBox inputs;TrackBar inputLevel;Button inputMute;Label inputStatus,inputVolumeStatus;
         OutputSnapshot inputSnapshot;bool inputMuted,inputApplying,inputLevelAvailable;
-        bool AudioDropdownOpen {get{return (outputs!=null&&outputs.IsHandleCreated&&outputs.DroppedDown)||(inputs!=null&&inputs.IsHandleCreated&&inputs.DroppedDown);}}
+        bool AudioDropdownOpen {get{return (starAudio!=null&&(starAudio.Outputs.ChoiceOpen||starAudio.Inputs.ChoiceOpen))||(outputs!=null&&outputs.IsHandleCreated&&outputs.DroppedDown)||(inputs!=null&&inputs.IsHandleCreated&&inputs.DroppedDown);}}
         bool mutedLevel,outputLevelAvailable;
         QuickVolumeDispatch outputDrag,inputDrag;
         bool VolumeDragging {get{return (level is QuickVolumeSlider && ((QuickVolumeSlider)level).Dragging)||(inputLevel is QuickVolumeSlider && ((QuickVolumeSlider)inputLevel).Dragging);}}
@@ -672,13 +701,13 @@ namespace JiGe {
         bool audioApplying,dpiBusy;
         OutputSnapshot snapshot;
         internal string ContextId {get{return context==null?null:context.Id;}}
-        internal void SyncDndState(bool on){foreach(var b in Controls.OfType<QuickActionButton>())if(b.Text.Contains("勿扰"))b.SetToggleState(on);}
+        internal void SyncDndState(bool on){if(starDevice!=null){starDevice.DndOn=on;starDevice.Dnd.Active=on;}if(starAudio!=null)starAudio.Dnd.Active=on;foreach(var b in Controls.OfType<QuickActionButton>())if(b.Text.Contains("勿扰"))b.SetToggleState(on);}
         internal void SyncDevice(QuickDeviceContext next){
             if(next==null||context==null||next.Id!=context.Id||IsDisposed)return;
             if(context.Audio&&hostedDedicated&&!dedicatedReady){pendingAudioContext=next;return;}
             if(context.Level==next.Level&&context.Charge==next.Charge&&context.Cached==next.Cached&&context.Name==next.Name&&context.FullName==next.FullName&&context.Transport==next.Transport&&context.RingAccent==next.RingAccent)return;
             context.Level=next.Level;context.Charge=next.Charge;context.Cached=next.Cached;context.Name=next.Name;context.FullName=next.FullName;context.RingAccent=next.RingAccent;context.Transport=next.Transport;
-            foreach(var h in Controls.OfType<QuickDeviceHeader>())h.Invalidate();
+            foreach(var h in Controls.OfType<QuickDeviceHeader>())h.Invalidate();SyncStarDevice();
             DedicatedVisualRevision++;
         }
         internal QuickCenter(string[] rows,bool hidden,bool game,bool dnd,Action visibility,Action gameToggle,
@@ -686,11 +715,11 @@ namespace JiGe {
             bool dark=false;
             try { dark=Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
                 "AppsUseLightTheme",1),0); } catch(UnauthorizedAccessException) {} catch(System.Security.SecurityException) {}
-            this.dedicated=dedicated; luxuryTheme=dedicated&&(luxury==10||luxury==12)?luxury:0; if(dedicated)dark=false;
+            this.dedicated=dedicated; luxuryTheme=dedicated&&(luxury==10||luxury==12||luxury==13)?luxury:0; if(dedicated)dark=false;
             ink=dedicated?DedicatedPanelArt.Ink:dark?Color.WhiteSmoke:Color.FromArgb(27,39,49);
             dim=dark?Color.FromArgb(178,192,196):Color.FromArgb(78,98,104);
             bg=dedicated?DedicatedPanelArt.Light:dark?Color.FromArgb(28,29,33):Color.FromArgb(245,248,251);
-            card=dark?Color.FromArgb(46,53,58):Color.White; if(luxuryTheme!=0){ink=LuxuryMiniSkin.Ink(luxuryTheme);dim=LuxuryMiniSkin.Muted(luxuryTheme);bg=LuxuryMiniSkin.Background(luxuryTheme);card=LuxuryMiniSkin.Card(luxuryTheme);}
+            card=dark?Color.FromArgb(46,53,58):Color.White; if(luxuryTheme==13){ink=StarSkin.Pale;dim=StarSkin.Dim;bg=StarSkin.Bg;card=StarSkin.Card;}else if(luxuryTheme!=0){ink=LuxuryMiniSkin.Ink(luxuryTheme);dim=LuxuryMiniSkin.Muted(luxuryTheme);bg=LuxuryMiniSkin.Background(luxuryTheme);card=LuxuryMiniSkin.Card(luxuryTheme);}
             this.context=context; this.observeOutside=observeOutside; this.motionEnabled=motion; this.audioActions=audioActions??new QuickAudioActions(true); audioApplied=audioNotice; entryContains=entry; readOutputs=loadOutputs??new Func<OutputSnapshot>(AudioShortcuts.ReadOutputs);
             Text="几格 · 迷你面板"; StartPosition=FormStartPosition.Manual; ShowInTaskbar=false;
             FormBorderStyle=FormBorderStyle.None; TopMost=true; BackColor=bg; ForeColor=ink; KeyPreview=true;
@@ -788,7 +817,7 @@ namespace JiGe {
                     dedicatedDpiResize.Tick+=delegate {
                         float t=Math.Min(1,(float)dedicatedDpiClock.Elapsed.TotalMilliseconds/180f);
                         float eased=t*t*(3-2*t);ApplyDedicatedDpiTop(resizeDpiFrom+(requestedDpiTop-resizeDpiFrom)*eased);
-                        if(t>=1){dedicatedDpiResize.Stop();dedicatedDpiClock.Stop();if(appleLiveEnabled&&dedicatedReady)RefreshLiveBackdrop();}
+                        if(t>=1){dedicatedDpiResize.Stop();dedicatedDpiClock.Stop();}
                     };
                 }
                 commonControls[0].SetBounds(23,top,335,1);commonControls[0].Visible=false;commonControls[0].Text="";
@@ -801,7 +830,7 @@ namespace JiGe {
                 Opacity=0;
             }
 
-            if(motion && !dedicated)Opacity=.78;
+            if(luxuryTheme==13&&context!=null&&(context.Mouse||context.Kind=="keyboard"||context.Audio))AttachStarLive(hidden,game,dnd,visibility,gameToggle,dndToggle,refresh,open,restoreInput);if(motion && !dedicated)Opacity=.78;
             appear.Tick+=delegate {
                 double t=OpeningProgress;
                 Opacity=standaloneDedicated?1-Math.Pow(1-t,3):.78+.22*(1-Math.Pow(1-t,3));PlaceAt(t);
@@ -833,7 +862,7 @@ namespace JiGe {
             // does not leave the tray mini panel permanently pinned.
             Deactivate+=delegate {if(observeOutside && !trayStandalone && !presentingDedicated && (!dedicated || dedicatedReady) && !AudioDropdownOpen && !IsDisposed && !Disposing && !EntryContains(Cursor.Position)){OutsideDismissed=true;CloseWhenReady();}};
             KeyDown+=delegate(object sender,KeyEventArgs e) {if(e.KeyCode==Keys.Escape)CloseWhenReady();};
-            Resize+=delegate {ApplyCorners();QueueMiniPerimeter();}; LocationChanged+=delegate{QueueMiniPerimeter();}; VisibleChanged+=delegate{if(!Visible)ConcealMiniPerimeter();}; ApplyCorners();if(dedicated&&luxuryTheme==0&&motionEnabled){WireAppleHover(this);appleHoverTimer.Tick+=delegate{TickAppleHover();};}if(luxuryTheme!=0&&motionEnabled){WireLuxuryMove(this);luxuryMotionTimer.Tick+=delegate{RefreshLuxuryMotion();};}
+            Resize+=delegate {ApplyCorners();if(!StarLive)QueueMiniPerimeter();}; LocationChanged+=delegate{if(!StarLive)QueueMiniPerimeter();}; VisibleChanged+=delegate{if(!Visible)ConcealMiniPerimeter();}; ApplyCorners();if(dedicated&&luxuryTheme==0&&motionEnabled){WireAppleHover(this);appleHoverTimer.Tick+=delegate{TickAppleHover();};}if(luxuryTheme!=0&&motionEnabled&&!StarLive){WireLuxuryMove(this);luxuryMotionTimer.Tick+=delegate{RefreshLuxuryMotion();};}
         }
         protected override bool ShowWithoutActivation {get{return !observeOutside || (dedicated&&!dedicatedReady);}}
         static void EnsureNativeContext(){
@@ -846,7 +875,7 @@ namespace JiGe {
         }
         void BeginControlUpdate(){controlUpdates++;}
         void EndControlUpdate() {
-            if(--controlUpdates==0 && closeRequested && !IsDisposed) {
+            if(--controlUpdates==0&&StarLive)SyncStarAudio();if(controlUpdates==0 && closeRequested && !IsDisposed) {
                 closeRequested=false;
                 // Never call Close inside WinForms control handle creation/layout.
                 if(IsHandleCreated)try {BeginInvoke(new Action(CloseWhenReady));} catch(InvalidOperationException) {}
@@ -898,31 +927,20 @@ namespace JiGe {
         }
         protected override void Dispose(bool disposing) {
             if(disposing && !cleaned) {
-                cleaned=true;DisposeMiniPerimeter();monitor.Stop();appear.Stop();if(outputDrag!=null)outputDrag.Detach();if(inputDrag!=null)inputDrag.Detach();
+                cleaned=true;DisposeStarLive();DisposeMiniPerimeter();monitor.Stop();appear.Stop();if(outputDrag!=null)outputDrag.Detach();if(inputDrag!=null)inputDrag.Detach();
                 if(filtering){Application.RemoveMessageFilter(this);filtering=false;}
-                appleBackdropTimer.Stop();appleBackdropTimer.Dispose();appleHoverTimer.Stop();appleHoverTimer.Dispose();if(appleScene!=null)appleScene.Dispose();if(appleMaterial!=null)appleMaterial.Dispose();appleScene=appleMaterial=null;luxuryMotionTimer.Stop();luxuryMotionTimer.Dispose();if(luxuryMotionBackdrop!=null){luxuryMotionBackdrop.Dispose();luxuryMotionBackdrop=null;}if(luxuryBackdrop!=null){luxuryBackdrop.Dispose();luxuryBackdrop=null;}
+                appleHoverTimer.Stop();appleHoverTimer.Dispose();if(appleScene!=null)appleScene.Dispose();if(appleMaterial!=null)appleMaterial.Dispose();appleScene=appleMaterial=null;luxuryMotionTimer.Stop();luxuryMotionTimer.Dispose();if(luxuryMotionBackdrop!=null){luxuryMotionBackdrop.Dispose();luxuryMotionBackdrop=null;}if(luxuryBackdrop!=null){luxuryBackdrop.Dispose();luxuryBackdrop=null;}
                 dedicatedDpiResize.Dispose();DedicatedLayoutChanged=null;
                 monitor.Dispose();appear.Dispose();
             }
             base.Dispose(disposing);
         }
         Bitmap appleScene,appleMaterial;
-        readonly Timer appleBackdropTimer=new Timer{Interval=350};
-        IntPtr appleLiveOwner;bool appleLiveEnabled;long appleSceneHash;Rectangle appleSceneBounds;
-        internal void EnableAppleLiveBackdrop(IntPtr widget){
-            if(luxuryTheme!=0||!dedicated||SystemInformation.HighContrast)return;
-            appleLiveOwner=widget;appleLiveEnabled=true;appleBackdropTimer.Tick+=delegate{if(dedicatedReady)RefreshLiveBackdrop();};RefreshLiveBackdrop();
-        }
-        void RefreshLiveBackdrop(){
-            if(!appleLiveEnabled||IsDisposed||!IsHandleCreated||VolumeDragging||AudioDropdownOpen||(dedicatedHeader!=null&&dedicatedHeader.TitleHoverActive))return;
-            Rectangle bounds;using(var sample=MiniBackdropCapture.Capture(Handle,appleLiveOwner,out bounds)){
-                if(sample==null){
-                    if(appleScene!=null){SetAppleDesignScene(null);DedicatedVisualRevision++;}appleSceneBounds=Rectangle.Empty;appleSceneHash=0;return;
-                }
-                long hash=MiniBackdropCapture.Fingerprint(sample);
-                if(appleScene==null||bounds!=appleSceneBounds||hash!=appleSceneHash){
-                    appleSceneBounds=bounds;appleSceneHash=hash;SetAppleDesignScene(sample);DedicatedVisualRevision++;
-                }
+        internal void CaptureOpeningBackdrop(IntPtr owner=default(IntPtr)){
+            if(luxuryTheme!=0||!dedicated||SystemInformation.HighContrast||IsDisposed||!IsHandleCreated||Opacity>0)return;
+            Rectangle bounds;
+            using(var sample=MiniBackdropCapture.Capture(Handle,owner,out bounds)){
+                if(sample!=null){SetAppleDesignScene(sample);DedicatedVisualRevision++;}
             }
         }
         readonly Timer appleHoverTimer=new Timer{Interval=16};
@@ -953,7 +971,7 @@ namespace JiGe {
         void RefreshAppleMaterial(){if(appleMaterial!=null){appleMaterial.Dispose();appleMaterial=null;}if(dedicated&&luxuryTheme==0&&appleScene!=null&&Width>2&&Height>2)appleMaterial=AppleMiniDesign.Material(appleScene,ClientSize,applePointer,appleMotion,appleEnergy);Invalidate(true);QueueMiniPerimeter();}
         void PaintAppleChild(Graphics g,Control c){EnsureAppleMaterial();if(appleMaterial==null)return;Point offset=PointToClient(c.PointToScreen(Point.Empty));g.DrawImageUnscaled(appleMaterial,-offset.X,-offset.Y);}
         protected override void OnPaintBackground(PaintEventArgs e){
-            base.OnPaintBackground(e);if(luxuryTheme!=0){EnsureLuxuryBackdrop();if(luxuryBackdrop!=null)e.Graphics.DrawImageUnscaled(luxuryMotionBackdrop??luxuryBackdrop,0,0);}else{EnsureAppleMaterial();if(appleMaterial!=null)e.Graphics.DrawImageUnscaled(appleMaterial,0,0);}
+            base.OnPaintBackground(e);if(luxuryTheme==13){StarSkin.Frame(e.Graphics,ClientRectangle,true);}else if(luxuryTheme!=0){EnsureLuxuryBackdrop();if(luxuryBackdrop!=null)e.Graphics.DrawImageUnscaled(luxuryMotionBackdrop??luxuryBackdrop,0,0);}else{EnsureAppleMaterial();if(appleMaterial!=null)e.Graphics.DrawImageUnscaled(appleMaterial,0,0);}
         }
         void EnsureLuxuryBackdrop(){if(luxuryTheme==0||Width<10||Height<10)return;if(luxuryBackdrop==null||luxuryBackdrop.Size!=ClientSize){if(luxuryBackdrop!=null)luxuryBackdrop.Dispose();luxuryBackdrop=LuxuryMiniSkin.Backdrop(ClientSize,luxuryTheme);}}
         void WireLuxuryMove(Control c){
@@ -979,7 +997,7 @@ namespace JiGe {
         }
         void PaintLuxuryChild(Graphics g,Control c){EnsureLuxuryBackdrop();if(luxuryBackdrop==null)return;Point offset=PointToClient(c.PointToScreen(Point.Empty));g.DrawImage(luxuryMotionBackdrop??luxuryBackdrop,c.ClientRectangle,new Rectangle(offset,c.ClientSize),GraphicsUnit.Pixel);}
         protected override void OnPaint(PaintEventArgs e) {
-            base.OnPaint(e);e.Graphics.SmoothingMode=SmoothingMode.AntiAlias; if(luxuryTheme!=0){LuxuryMiniSkin.Frame(e.Graphics,ClientRectangle,luxuryTheme);return;}
+            base.OnPaint(e);if(StarLive)return;e.Graphics.SmoothingMode=SmoothingMode.AntiAlias; if(luxuryTheme==13){LuxuryMiniSkin.Frame(e.Graphics,ClientRectangle,luxuryTheme);return;}if(luxuryTheme!=0){LuxuryMiniSkin.Frame(e.Graphics,ClientRectangle,luxuryTheme);return;}
             using(var p=MiniOutline(dedicated?1.65f:1.45f))
             using(var pen=new Pen(dedicated?Color.FromArgb(235,Color.White):Color.FromArgb(110,dim),1.1f))e.Graphics.DrawPath(pen,p);
         }
@@ -991,7 +1009,7 @@ namespace JiGe {
             p.CloseFigure();return p;
         }
         void ApplyCorners() {
-            if(Width<2||Height<2)return;
+            if(Width<2||Height<2)return; if(StarLive){var old=Region;Region=null;if(old!=null)old.Dispose();return;}
             using(var p=MiniOutline(miniPerimeterActive?MiniNativeInset:0)){
                 var old=Region;Region=new Region(p);if(old!=null)old.Dispose();
             }
@@ -1028,7 +1046,7 @@ namespace JiGe {
             protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hot=true;Invalidate();}
             protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hot=false;Invalidate();}
             protected override void OnPaint(PaintEventArgs e) {
-                var g=e.Graphics;g.Clear(Parent==null?SystemColors.Control:Parent.BackColor);var host=FindForm() as QuickCenter;if(host!=null){if(host.luxuryTheme!=0)host.PaintLuxuryChild(g,this);else host.PaintAppleChild(g,this);}
+                var g=e.Graphics;g.Clear(Parent==null?SystemColors.Control:Parent.BackColor);var host=FindForm() as QuickCenter;if(host!=null&&host.luxuryTheme==13){host.PaintLuxuryChild(g,this);StarSkin.Box(g,Rectangle.Inflate(ClientRectangle,-2,-2),StarSkin.Card,Enabled?StarSkin.Border:StarSkin.Dark,3);TextRenderer.DrawText(g,Text,Font,ClientRectangle,Enabled?StarSkin.Pale:StarSkin.Dim,TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.EndEllipsis);return;}if(host!=null){if(host.luxuryTheme!=0)host.PaintLuxuryChild(g,this);else host.PaintAppleChild(g,this);}
                 g.SmoothingMode=SmoothingMode.AntiAlias;
                 using(var p=RoundOutline(new RectangleF(1,1,Width-2,Height-2),14))
                 using(var fill=new SolidBrush(BackColor))
@@ -1461,7 +1479,7 @@ namespace JiGe {
         void ShowDpiState(QuickDpiState data) {
             if(IsDisposed || Disposing || dpiLabel==null)return;
             if(InvokeRequired){PostNative(delegate{ShowDpiState(data);});return;}
-            if(data==null)data=QuickDpiState.Empty("暂未读到 DPI");
+            if(data==null)data=QuickDpiState.Empty("暂未读到 DPI");if(starDevice!=null){starDevice.SetLiveDpi(data);DedicatedVisualRevision++;return;}
             string caption=data.Current<0?data.Message:(dedicated&&luxuryTheme==0?data.Current+" DPI":data.Current+" DPI  ·  "+data.Message);
             BeginControlUpdate();
             try {

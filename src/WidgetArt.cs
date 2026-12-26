@@ -66,7 +66,7 @@ namespace JiGe {
                 string feedback=null,float clickScale=1,float tilt=0,float pulse=0,bool brand=false,Image backdrop=null,string tapped=null,float tapProgress=0,bool surfacePaint=true,Color foreground=default(Color),WidgetTiltFrame tiltFrame=default(WidgetTiltFrame),PointF glassMotion=default(PointF),float glassEnergy=0,PointF glassPointer=default(PointF),bool cacheLuxuryShell=true,GemSparkFrame gemSpark=default(GemSparkFrame),bool tileLabels=true,bool tileGlyphs=true,Func<string,Color> deviceForeground=null,LayoutOrnament[] motionOrnaments=null) {
             ui=ui??new WidgetUiPreferences();
             var colors=WidgetPalette.For(ui.WidgetTheme);
-            var layoutTiles=tiles.ToArray();
+            var layoutTiles=tiles.ToArray();if(ui.WidgetTheme==13)return RealStarArt.Render(width,height,scale,opacity,layoutTiles,ui,page,pages,surfacePaint,tileLabels,tileGlyphs);
             var bitmap=new Bitmap((int)Math.Ceiling(width*scale),(int)Math.Ceiling(height*scale),PixelFormat.Format32bppPArgb);
             using(var g=Graphics.FromImage(bitmap)) {
                 g.SmoothingMode=SmoothingMode.AntiAlias;
@@ -84,7 +84,8 @@ namespace JiGe {
                     if(surfacePaint){
                         ReleaseFeltIfChanged(ui.WidgetTheme,surface,radius,scale);
                         bool stationary=!DisableMaterialCaches&&cacheLuxuryShell&&clickScale==1&&tilt==0&&tiltFrame.X==0&&tiltFrame.Y==0&&ThemeCatalog.Luxury(ui.WidgetTheme);
-                        if(!DrawCachedLuxuryShell(g,outline,surface,radius,width,height,scale,opacity,ui,stationary))
+                        if(ui.LocalSkin!=null)ui.LocalSkin.Paint(g,outline,surface,opacity);
+                        else if(!DrawCachedLuxuryShell(g,outline,surface,radius,width,height,scale,opacity,ui,stationary))
                             PaintWidgetShell(g,outline,surface,radius,backdrop,opacity,ui,foreground,(float)tiltFrame.X,(float)tiltFrame.Y,glassMotion,glassEnergy,glassPointer,new SizeF(width,height));
                     }
                     if(surfacePaint && ui.WidgetTheme==10 && glassEnergy>0)DrawLuxuryHoverShimmer(g,outline,surface,glassMotion,glassEnergy,glassPointer);
@@ -443,3 +444,4 @@ namespace JiGe {
         }
     }
 }
+

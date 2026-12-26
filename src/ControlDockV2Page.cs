@@ -94,7 +94,7 @@ namespace JiGe {
             };
             Action show=delegate {
                 for(int i=0;i<buttons.Length;i++) {
-                    buttons[i].Tag=i==settings.EffectiveDockStyle;buttons[i].Text=modeNames[i];
+                    buttons[i].Tag=i==settings.EffectiveDockStyle;buttons[i].Text=settings.WidgetTheme==13&&i>=4?(i==4?"星环专属":"火箭·星门跃迁"):modeNames[i];
                     buttons[i].AccessibleDescription=i==settings.EffectiveDockStyle?"当前边缘样式":"点击应用";
                     StyleButton(buttons[i],i==settings.EffectiveDockStyle,false);buttons[i].Invalidate();
                 }
@@ -107,7 +107,7 @@ namespace JiGe {
             play.Click+=delegate {clock.Restart();timer.Start();canvas.Invalidate();};
             for(int i=0;i<buttons.Length;i++) {
                 int mode=i;
-                buttons[i]=(PanelButton)Button(modeNames[i],i==settings.EffectiveDockStyle);
+                buttons[i]=(PanelButton)Button(settings.WidgetTheme==13&&i>=4?(i==4?"星环专属":"火箭·星门跃迁"):modeNames[i],i==settings.EffectiveDockStyle);
                 var button=buttons[i];button.TextAlign=ContentAlignment.BottomCenter;button.AccessibleName=modeNames[i];
                 button.Padding=new Padding(P(4),P(60),P(4),P(4));
                 button.ExtraPaint=delegate(Graphics g) {

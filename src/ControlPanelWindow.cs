@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -17,8 +17,8 @@ namespace JiGe {
         internal DateTime MeasuredUtc;
     }
     internal sealed partial class ControlPanelWindow : Form {
-        static readonly string[] Names={"设备概览","音频切换","组件外观","通知提醒","电量历史","通用设置","关于几格"};
-        static readonly string[] Icons={"devices","headset","layers","bell","chart","settings","info"};
+        static readonly string[] Names={"设备概览","音频切换","组件外观","通知提醒","电量历史","通用设置","关于几格","主题中心"};
+        static readonly string[] Icons={"devices","headset","layers","bell","chart","settings","info","layers"};
         readonly Func<ControlDevice[]> readDevices;
         readonly Action refreshDevices, addDevice, diagnostics;
         readonly Action<string> openDpi;
@@ -26,7 +26,7 @@ namespace JiGe {
         readonly Panel rail, body, header, list;
         readonly Label brand, title, hint, message;
         readonly PictureBox brandMark;
-        readonly Button railToggle, primary, secondary;
+        readonly Button railToggle, primary, secondary; ThemeCenterM1Page themeCenterPage;
         readonly Button[] navigation=new Button[Names.Length];
         readonly Timer watcher=new Timer { Interval=1500 };
         readonly ToolTip tips=new ToolTip();
@@ -83,8 +83,8 @@ namespace JiGe {
                 var bounds=Screen.FromRectangle(old).WorkingArea;
                 if (bounds.IntersectsWith(old)) {
                     Size=new Size(Math.Min(Math.Max(prefs.W,MinimumSize.Width),bounds.Width),Math.Min(Math.Max(prefs.H,MinimumSize.Height),bounds.Height));
-                    StartPosition=FormStartPosition.Manual;
-                    Location=new Point(Math.Max(bounds.Left,Math.Min(prefs.X,bounds.Right-Width)),Math.Max(bounds.Top,Math.Min(prefs.Y,bounds.Bottom-Height)));
+                    if(!ApplicationPaths.Isolated){StartPosition=FormStartPosition.Manual;
+                    Location=new Point(Math.Max(bounds.Left,Math.Min(prefs.X,bounds.Right-Width)),Math.Max(bounds.Top,Math.Min(prefs.Y,bounds.Bottom-Height)));}
                 }
             }
             rail=new SmoothPanel(); body=new SmoothPanel(); header=new SmoothPanel();
@@ -279,7 +279,7 @@ namespace JiGe {
                 if(i==1) continue;
                 var button=navigation[i];
                 button.Text=narrow?"":Names[i];
-                int pos=64+(i>1?i-1:i)*48;
+                int slot=i==7?2:i>=3?i:i>1?i-1:i; int pos=64+slot*48;
                 Place(rail,button,8,pos,narrow?40:188,40);
                 RoundedControl(button,P(12));
             }
@@ -365,7 +365,7 @@ namespace JiGe {
             var scroll=preserveScroll?new Point(-list.AutoScrollPosition.X,-list.AutoScrollPosition.Y):Point.Empty;
             PanelBatch(delegate {
                 list.AutoScrollPosition=Point.Empty; list.AutoScrollMinSize=Size.Empty;
-                foreach(Control child in list.Controls.Cast<Control>().ToArray()) child.Dispose();
+                foreach(Control child in list.Controls.Cast<Control>().ToArray()) { if(child==themeCenterPage){ themeCenterPage.SuspendPreview();list.Controls.Remove(child); } else child.Dispose(); }
                 for(int i=0;i<navigation.Length;i++) {
                     navigation[i].BackColor=rail.BackColor; navigation[i].ForeColor=i==(page==1?0:page)?green:ink; navigation[i].Font=i==(page==1?0:page)?bold:normal; navigation[i].FlatAppearance.BorderSize=i==(page==1?0:page)?1:0; navigation[i].FlatAppearance.BorderColor=border; navigation[i].Invalidate();
                 }
@@ -387,6 +387,7 @@ namespace JiGe {
                 else if(page==3) RenderNotifications();
                 else if(page==4) {secondary.Text="返回";RenderHistory();}
                 else if(page==5) RenderSettings();
+                else if(page==7) RenderThemeCenter();
                 else RenderAbout();
                 Arrange();
                 list.PerformLayout();
@@ -413,7 +414,7 @@ namespace JiGe {
             Save(); base.OnFormClosing(e);
         }
         protected override void Dispose(bool disposing) {
-            if(disposing) { DisposeApplePanel(); stopping=true; watcher.Dispose(); tips.Dispose(); if(navigation[1]!=null && navigation[1].Parent==null) navigation[1].Dispose(); }
+            if(disposing) { if(themeCenterPage!=null)themeCenterPage.Dispose(); DisposeApplePanel(); stopping=true; watcher.Dispose(); tips.Dispose(); if(navigation[1]!=null && navigation[1].Parent==null) navigation[1].Dispose(); }
             base.Dispose(disposing);
             if(disposing) { if(brandMark!=null && brandMark.Image!=null)brandMark.Image.Dispose(); panelNumber.Dispose(); normal.Dispose(); small.Dispose(); bold.Dispose(); cardTitle.Dispose(); heading.Dispose(); }
         }

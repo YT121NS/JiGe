@@ -86,9 +86,9 @@ namespace JiGe {
         int anchorX, anchorY;
         string hovered;
 
-        [STAThread]
-        internal static void Main(string[] args) {
-            ApplicationPaths.Smoke=ApplicationPaths.Isolated&&args.Length==1&&args[0]=="--candidate-smoke";
+        static bool candidateLiveCheck,candidateEdgeOnly,candidatePreviewOnly;bool candidateEdgeOpening;int candidateRenderedTiles;double candidateLastCapture;[STAThread] internal static void Main(string[] args) {candidatePreviewOnly=ApplicationPaths.Isolated&&args.Contains("--candidate-preview-check");candidateEdgeOnly=ApplicationPaths.Isolated&&(args.Contains("--candidate-edge-check")||candidatePreviewOnly);candidateLiveCheck=ApplicationPaths.Isolated&&(args.Contains("--candidate-live-check")||candidateEdgeOnly);
+            ApplicationPaths.Smoke=ApplicationPaths.Isolated&&args.Length>=1&&args[0]=="--candidate-smoke";
+            ApplicationPaths.PreserveExistingWelcome();
             using(var guard=new Mutex(false,ApplicationPaths.Smoke?@"Local\JiGe.CandidateSmoke."+Process.GetCurrentProcess().Id:@"Local\JiGe.DesktopWidget")) {
                 bool acquired;
                 try { acquired=guard.WaitOne(0); }
@@ -101,6 +101,7 @@ namespace JiGe {
                     Program.SetProcessDPIAware();
                     Application.EnableVisualStyles();
                     Application.SetCompatibleTextRenderingDefault(false);
+                    ThemeStore.Recover();
                     Application.Run(new Widget());
                 } finally { guard.ReleaseMutex(); }
             }
@@ -244,7 +245,7 @@ namespace JiGe {
                 StartAudioWidget();
                 Render();
                 QueueRefresh();
-                BeginInvoke(new Action(MaybeFirstRun)); BeginStartupUpdate();
+                if(!candidateLiveCheck)BeginInvoke(new Action(MaybeFirstRun)); BeginStartupUpdate();if(candidateLiveCheck){if(candidateEdgeOnly)RunActualEdgeCheck();else RunActualAcceptance();}
             };
         }
 
@@ -272,7 +273,24 @@ namespace JiGe {
             if(initialized && !Visible){AbortDedicatedPanel();ReleaseLuxuryTilt();glassTracker.Reset();}
             if(initialized && Visible && ui!=null)SetUiStyles();
         }
+        readonly StarRocketInput starRocketInput=new StarRocketInput();
+        bool RouteStarRocketInput(ref Message m){
+            if(starRocketInput==null)return false;
+            if(m.Msg==0x0215||m.Msg==0x001F){starRocketInput.Cancel();return false;}
+            if(!initialized||closing||ui==null||ui.WidgetTheme!=13||ui.WindowClickThrough||gameActive||dockMotion.Running||dockMotion.Q>.001f){starRocketInput.Cancel();return false;}
+            if(m.Msg!=0x0201&&m.Msg!=0x0203&&m.Msg!=0x0200&&m.Msg!=0x0202)return false;
+            long lp=m.LParam.ToInt64();var point=new Point(unchecked((short)(lp&0xffff)),unchecked((short)((lp>>16)&0xffff)));var screen=PointToScreen(point);int threshold=Math.Max(4,Pixels(4));
+            bool hit=RealStarArt.RocketHit(point.X/Zoom,point.Y/Zoom,width);
+            if(m.Msg==0x0201||m.Msg==0x0203){if(!starRocketInput.Down(hit,RealStarArt.LiveRocketBusy,m.Msg==0x0203,screen))return false;miniPress.Cancel();Capture=true;return true;}
+            if(m.Msg==0x0200)return starRocketInput.Move(screen,threshold);
+            bool launch;if(!starRocketInput.Up(hit,RealStarArt.LiveRocketBusy,screen,threshold,out launch))return false;
+            if(Capture)Capture=false;
+            // Blocked press does not enter MouseDown/MouseUp, drag, device mini routing or Render.
+            if(launch&&RealStarArt.ClickRocket(point.X/Zoom,point.Y/Zoom,width)){Render();uiFrames.Start();}
+            return true;
+        }
         protected override void WndProc(ref Message m) {
+            if(RouteStarRocketInput(ref m)){m.Result=IntPtr.Zero;return;}
             base.WndProc(ref m);
             if (!initialized || closing) return;
 #if JIGE_VISUAL_PREVIEW
@@ -1313,6 +1331,10 @@ namespace JiGe {
                 var bounds=new Rectangle(Position(),image.Size);
                 if (Bounds!=bounds) Bounds=bounds;
                 WidgetArt.Present(Handle,image,bounds.Location,(byte)(255*panelAlpha));
+                // Candidate-only evidence: capture the exact real-device bitmap passed to the layered window.
+                if(candidateLiveCheck&&ui.WidgetTheme==13&&tiles.Count>0&&!motion.IsRunning&&(tiles.Count>candidateRenderedTiles||RealStarArt.Phase-candidateLastCapture>=2000)){
+                    try{image.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"actual-main-render.png"),System.Drawing.Imaging.ImageFormat.Png);candidateRenderedTiles=tiles.Count;candidateLastCapture=RealStarArt.Phase;}catch{}
+                }
             }
         }
         Bitmap RenderLayoutSurface(Image backdrop,Color ink,Func<string,Color> deviceInk) {
@@ -1323,6 +1345,128 @@ return WidgetArt.Render(width,height,Zoom,ui.Opacity,leaving.Concat(tiles),empty
                 backdrop,tappedTile,tapProgress,
                 foreground:ink,tiltFrame:LuxuryTiltFrame(),
                 glassMotion:glass.Direction,glassEnergy:glass.Energy,glassPointer:glass.Pointer,gemSpark:gemSparkTracker.Frame(powerClock.Elapsed.TotalSeconds),deviceForeground:deviceInk,cacheLuxuryShell:!motion.IsRunning,motionOrnaments:layoutOrnamentFrame);
+        }
+        [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetDC")] static extern IntPtr CaptureScreenDC(IntPtr h);
+        [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="ReleaseDC")] static extern int ReleaseScreenDC(IntPtr h,IntPtr dc);
+        [System.Runtime.InteropServices.DllImport("gdi32.dll",EntryPoint="BitBlt",SetLastError=true)] static extern bool CaptureScreenBits(IntPtr dst,int x,int y,int w,int h,IntPtr src,int sx,int sy,uint rop);
+        [System.Runtime.InteropServices.DllImport("dwmapi.dll")] static extern int DwmFlush();
+        [System.Runtime.InteropServices.DllImport("user32.dll",SetLastError=true)] static extern bool PrintWindow(IntPtr window,IntPtr dc,uint flags);
+        static void CaptureCandidateControlPanel(ControlPanelWindow panel,string path){
+          Application.DoEvents();
+          using(var b=new Bitmap(panel.Width,panel.Height,System.Drawing.Imaging.PixelFormat.Format32bppArgb)){
+           bool ok=false;using(var g=Graphics.FromImage(b)){IntPtr dc=g.GetHdc();try{ok=PrintWindow(panel.Handle,dc,2);}finally{g.ReleaseHdc(dc);}}
+           if(ok)b.Save(path,System.Drawing.Imaging.ImageFormat.Png);
+           else File.WriteAllText(path+".error.txt","Actual HWND PrintWindow failed: "+System.Runtime.InteropServices.Marshal.GetLastWin32Error());
+          }
+        }
+        internal static void CaptureCandidateDesktop(Rectangle rect,string path){
+            if(rect.Width<=0||rect.Height<=0)return;
+            try {using(var b=new Bitmap(rect.Width,rect.Height, System.Drawing.Imaging.PixelFormat.Format32bppArgb)){
+                using(var g=Graphics.FromImage(b)){
+                 DwmFlush();IntPtr screen=CaptureScreenDC(IntPtr.Zero),dest=g.GetHdc();
+                 try{if(screen==IntPtr.Zero||!CaptureScreenBits(dest,0,0,rect.Width,rect.Height,screen,rect.Left,rect.Top,0x40CC0020u))throw new System.ComponentModel.Win32Exception();}finally{g.ReleaseHdc(dest);if(screen!=IntPtr.Zero)ReleaseScreenDC(IntPtr.Zero,screen);}
+                }
+                b.Save(path,System.Drawing.Imaging.ImageFormat.Png);
+            }}catch(Exception e){File.AppendAllText(path+".error.txt",e.Message);}
+        }
+        [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)] struct CandidateNativeRect {public int Left,Top,Right,Bottom;}
+        [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetWindowRect")] static extern bool CandidateGetWindowRect(IntPtr hwnd,out CandidateNativeRect rect);
+        Rectangle CandidateWindowBounds(){CandidateNativeRect r;if(!CandidateGetWindowRect(Handle,out r))throw new InvalidOperationException("GetWindowRect");return Rectangle.FromLTRB(r.Left,r.Top,r.Right,r.Bottom);}
+        readonly List<string> candidatePortalTrace=new List<string>();
+        readonly List<Tuple<string,Bitmap>> candidatePortalFrames=new List<Tuple<string,Bitmap>>();
+        void CandidateRecordPortal(Rectangle expected){if(!candidateEdgeOnly)return;Rectangle native=CandidateWindowBounds();
+            candidatePortalTrace.Add(String.Format(System.Globalization.CultureInfo.InvariantCulture,"{0},{1},{2},{3:F6},{4},{5},{6},{7},{8},{9},{10},{11},{12}",ui.Layout,dockSide,dockMotion.Open?"open":"close",dockMotion.Q,dockClock.ElapsedMilliseconds,native.Left,native.Top,native.Right,native.Bottom,expected.Left,expected.Top,expected.Right,expected.Bottom));}
+        void RunActualEdgeCheck(){
+            string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"实际程序回归");Directory.CreateDirectory(dir);
+            candidateEdgeOpening=true;var log=new List<string>();var sides=new[]{DockSide.Right,DockSide.Left,DockSide.Top,DockSide.Bottom};var modes=candidatePreviewOnly?new int[0]:new[]{1,3,2};
+            candidatePortalTrace.Add("layout,side,direction,q,timeMs,left,top,right,bottom,expectedLeft,expectedTop,expectedRight,expectedBottom");
+            Action finish=delegate{File.WriteAllLines(Path.Combine(dir,"edge-real-results.txt"),log);File.WriteAllLines(Path.Combine(dir,"edge-native-geometry.csv"),candidatePortalTrace);foreach(var frame in candidatePortalFrames){try{frame.Item2.Save(Path.Combine(dir,frame.Item1),System.Drawing.Imaging.ImageFormat.Png);}finally{frame.Item2.Dispose();}}candidatePortalFrames.Clear();Close();};
+            Action<int,Action> after=delegate(int ms,Action body){var t=new System.Windows.Forms.Timer{Interval=ms};t.Tick+=delegate{t.Stop();t.Dispose();try{body();}catch(Exception ex){log.Add("FAIL "+ex);finish();}};t.Start();};
+            Action<int,int> next=null;
+            next=delegate(int m,int i){
+             if(m>=modes.Length){OpenControlPanel();controlPanel.ReviewM1Nav(7);after(500,delegate{
+                 var t=controlPanel.ReviewM1Current();t.Tap("detail-star");t.Tap("special");log.Add("preview click once stage="+t.CandidateLaunchStage);CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"点火阶段1-实机.png"));
+                 after(1450,delegate{log.Add("preview automatically stage="+t.CandidateLaunchStage);CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"点火阶段2-实机.png"));
+                   after(1450,delegate{log.Add("preview automatically stage="+t.CandidateLaunchStage);CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"点火阶段3-实机.png"));
+                     after(2600,delegate{log.Add("preview explosion stage="+t.CandidateLaunchStage);CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"点火爆炸-实机.png"));
+                       after(4100,delegate{log.Add("preview returned static="+(!t.CandidateLaunchRunning));CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"点火复原-实机.png"));finish();});
+                     });
+                   });
+                 });
+               });return;}
+             if(i>=sides.Length){next(m+1,0);return;}
+             candidateEdgeOpening=true;ui.EdgeAutoHide=true;ui.AutoHideGame=false;ui.DockDelay=300;ui.SetEffectiveDockStyle(5);
+             if(i==0){ResetDockDraw();ui.Layout=modes[m];ui.Scale=80;ChangeLayout();}
+             after(i==0?750:100,delegate{
+               var a=UiWorkingArea();var side=sides[i];int x=a.Left+(a.Width-Pixels(width))/2,y=a.Top+(a.Height-Pixels(height))/2;
+               if(side==DockSide.Left)x=a.Left+4;else if(side==DockSide.Right)x=a.Right-Pixels(width)-4;else if(side==DockSide.Top)y=a.Top+4;else y=a.Bottom-Pixels(height)-4;
+               SetAnchor(new Point(x,y),a);SyncDock(true);Render();bool eligible=DockEligible()&&dockSide==side;
+               Rectangle prior=CandidateWindowBounds();log.Add("layout="+ui.Layout+" zoom="+Zoom+" "+side+" eligible="+eligible+" actualSide="+dockSide+" nativeBefore="+prior);
+               if(eligible)DockMoveTo(false);Rectangle first=CandidateWindowBounds();log.Add("first close exact="+(first==prior)+" actual="+first);
+               after(850,delegate{bool collapsed=dockCollapsed;Rectangle hidden=CandidateWindowBounds();log.Add(side+" collapsed="+collapsed+" q="+dockMotion.Q+" native="+hidden+" targetMatch="+(hidden==dockFrame));if(collapsed)DockMoveTo(true);Rectangle reopen=CandidateWindowBounds();log.Add("first open exact="+(reopen==hidden)+" actual="+reopen);
+                 after(850,delegate{Rectangle endRect=CandidateWindowBounds();log.Add(side+" reopened="+(collapsed&&dockMotion.Q<.01f)+" q="+dockMotion.Q+" finalExact="+(endRect==prior)+" native="+endRect);next(m,i+1);});});
+             });
+            };
+            after(candidatePreviewOnly?650:7000,delegate{next(0,0);});
+        }
+        void RunActualAcceptance(){
+            string dir=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"实际程序回归");Directory.CreateDirectory(dir);
+            var results=new List<string>();bool edgeClosed=false,edgeReopened=false;string activeKind=null;
+            Action<int,Action> after=delegate(int ms,Action body){var t=new System.Windows.Forms.Timer{Interval=ms};t.Tick+=delegate{t.Stop();t.Dispose();try{body();}catch(Exception ex){results.Add("FAIL "+ex);File.WriteAllLines(Path.Combine(dir,"results.txt"),results);}};t.Start();};
+            Action<string> open=delegate(string kind){activeKind=kind;var d=OrderedTiles().FirstOrDefault(x=>kind=="audio"?x.IsAudio:x.Kind==kind);if(d==null){results.Add("MISSING real "+kind);return;}ShowQuickCenter(d,true,true);};
+            Action<string> snap=delegate(string kind){if(quickCenter==null||quickCenter.IsDisposed){results.Add("FAIL real "+kind+" mini not visible");return;}using(var x=quickCenter.SnapshotDedicated()){x.Save(Path.Combine(dir,"真实-"+kind+"-mini.png"),System.Drawing.Imaging.ImageFormat.Png);}results.Add("PASS real "+kind+" mini size "+quickCenter.ClientSize+" dedicated="+DedicatedPanelActive);if(DedicatedPanelActive)dedicatedPanel.Reverse(false);else CloseQuickCenter();};
+            after(1000,delegate{var a=UiWorkingArea();SetAnchor(new Point(a.Left+(a.Width-Pixels(width))/2,a.Top+(a.Height-Pixels(height))/2),a);SyncDock(true);Render();});after(7000,delegate{results.Add("transition context: visible="+Visible+" motion="+MotionAllowed+" game="+gameActive+" dock="+dockMotion.Q);using(var x=RenderLayoutSurface(null,Color.Empty,DeviceGlassInk))x.Save(Path.Combine(dir,"真实-星旅组件.png"),System.Drawing.Imaging.ImageFormat.Png);results.Add("PASS actual main theme="+ui.WidgetTheme+" tiles="+tiles.Count);open("mouse");});
+            after(10500,delegate{snap("mouse");});
+            after(11800,delegate{open("keyboard");});
+            after(15300,delegate{snap("keyboard");});
+            after(16600,delegate{open("audio");});
+            after(20500,delegate{snap("audio");});
+            after(22000,delegate{CloseQuickCenter();var a=UiWorkingArea();SetAnchor(new Point(a.Right-Pixels(width)-6,a.Top+(a.Height-Pixels(height))/2),a);SyncDock(true);if(DockEligible()&&dockSide!=DockSide.None)DockMoveTo(false);});
+            after(23700,delegate{edgeClosed=dockCollapsed;results.Add("actual edge collapsed="+edgeClosed);if(edgeClosed){using(var img=dockBuffer.Ensure(Math.Max(2,dockFrame.Width),Math.Max(2,dockFrame.Height)).Clone(new Rectangle(0,0,dockFrame.Width,dockFrame.Height),System.Drawing.Imaging.PixelFormat.Format32bppPArgb)){img.Save(Path.Combine(dir,"真实-火箭隐藏边缘.png"),System.Drawing.Imaging.ImageFormat.Png);}candidateEdgeOpening=true;DockMoveTo(true);after(720,delegate{edgeReopened=dockMotion.Q<.01f;candidateEdgeOpening=false;results.Add("actual edge reopened="+edgeReopened);});}});
+            after(25500,delegate{results.Add("actual backend device count="+devices.Count);results.AddRange(devices.Select(d=>d.Kind+" "+(d.Last==null?"未读取":d.Last.Level)));File.WriteAllLines(Path.Combine(dir,"results.txt"),results);File.WriteAllLines(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"real-device-check.txt"),results);
+                OpenControlPanel();controlPanel.ReviewM1Nav(7);
+                after(350,delegate{
+                  CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"桌面实机-主题广场.png"));var t=controlPanel.ReviewM1Current();
+                  t.Tap("detail-star");CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"桌面实机-主题详情.png"));
+                  t.Tap("charge");
+                  after(220,delegate{CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"桌面实机-充电预览.png"));
+                    t.Tap("special");after(220,delegate{CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"桌面实机-点火预览.png"));
+                      t.Tap("static");t.Tap("mine");CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"桌面实机-我的主题.png"));
+                      controlPanel.ReviewM1Nav(2);controlPanel.ReviewM1Scroll(430);
+                      after(200,delegate{CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"桌面实机-主题库收起.png"));
+                        Func<Control,string,Button> find=null;find=(c,name)=>{var btn=c as Button;if(btn!=null&&btn.AccessibleName==name)return btn;foreach(Control x in c.Controls){var z=find(x,name);if(z!=null)return z;}return null;};
+                        var cat=new[]{"官方简约","个性化","老钱风"};bool all=true;
+                        foreach(string name in cat){var toggle=find(controlPanel,name+"展开");if(toggle==null){all=false;break;}toggle.PerformClick();if(find(controlPanel,name+"收起")==null){all=false;break;}}
+                        after(90,delegate{
+                          CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"桌面实机-主题库展开中.png"));
+                          after(300,delegate{
+                            controlPanel.ReviewM1Scroll(430);CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"桌面实机-主题库展开.png"));
+                            var fold=find(controlPanel,"个性化收起");if(fold!=null)fold.PerformClick();
+                            bool independent=all&&find(controlPanel,"官方简约收起")!=null&&find(controlPanel,"个性化展开")!=null&&find(controlPanel,"老钱风收起")!=null;
+                            after(320,delegate{
+                              CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"桌面实机-个性化单独收起.png"));
+                              results.Add(independent?"PASS actual categories expand and fold independently":"FAIL independent category expansion");
+                              foreach(string name in cat){var toggle=find(controlPanel,name+"收起");if(toggle!=null)toggle.PerformClick();}
+                              after(320,delegate{
+                                controlPanel.ReviewM1Scroll(430);CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"桌面实机-主题库全部收起.png"));
+                                controlPanel.ReviewM1Nav(3);controlPanel.ReviewM1Scroll(220);
+                                after(650,delegate{
+                                  CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"桌面实机-通知提醒.png"));
+                                  controlPanel.ReviewM1Nav(6);
+                                  after(650,delegate{
+                                    CaptureCandidateControlPanel(controlPanel,Path.Combine(dir,"桌面实机-关于.png"));
+                                    results.Add("actual control panel centered bounds "+controlPanel.Bounds);File.WriteAllLines(Path.Combine(dir,"results.txt"),results);File.WriteAllLines(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"real-device-check.txt"),results);Close();
+                                  });
+                                });
+                              });
+                            });
+                          });
+                        });
+                      });
+                    });
+                  });
+                });
+            });
         }
         protected override void OnFormClosing(FormClosingEventArgs e) {
             closing=true;

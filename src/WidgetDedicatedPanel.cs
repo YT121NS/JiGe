@@ -1,3 +1,4 @@
+﻿using System.IO;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -12,7 +13,7 @@ namespace JiGe {
         readonly DockDib dib=new DockDib();
         RectangleF[] sections;
         readonly Stopwatch clock=Stopwatch.StartNew();
-        readonly DedicatedPanelMotion motion=new DedicatedPanelMotion();
+        readonly DedicatedPanelMotion motion;
         readonly DedicatedOverlay overlay;
         readonly QuickCenter panel;
         readonly QuickDeviceContext context;
@@ -36,7 +37,7 @@ namespace JiGe {
             Bitmap source,Bitmap shell,Bitmap others,Bitmap selected,PointF startRing,float startRadius,
             bool animated,Action completed,bool observePointer=true,Color originalForeground=default(Color),IntPtr liveBackdropOwner=default(IntPtr),float sourceZoom=0,float sourceCorner=30,int sourceTheme=0){
             this.panel=pane;this.context=c;this.entry=entry;this.work=work;this.source=source;this.shell=shell;this.others=others;this.selected=selected;
-            this.originalForeground=originalForeground.IsEmpty?Color.White:originalForeground;this.startRing=startRing;this.startRadius=startRadius;this.sourceZoom=sourceZoom;this.sourceCorner=sourceCorner;this.sourceTheme=sourceTheme;this.animated=animated;this.completed=completed;this.observePointer=observePointer;
+            this.originalForeground=originalForeground.IsEmpty?Color.White:originalForeground;this.startRing=startRing;this.startRadius=startRadius;this.sourceZoom=sourceZoom;this.sourceCorner=sourceCorner;this.sourceTheme=sourceTheme;motion=new DedicatedPanelMotion(sourceTheme==13);this.animated=animated;this.completed=completed;this.observePointer=observePointer;
             panel.ApplyDedicatedScale(1);panel.Location=DedicatedPanelGeometry.Target(entry,pane.Size,work).Location;
             panel.PrepareHostedDedicated();panel.Show();panel.ConcealDedicated();panel.EnforceDedicatedSize();
             // DPI autoscale may settle in the initial native handle creation; compute the final
@@ -45,13 +46,17 @@ namespace JiGe {
             overlay=new DedicatedOverlay(canvas);
             panel.DedicatedLayoutChanged=()=>{if(ready&&!disposed)RefreshGeometry();};
             pump=new DockFramePump(overlay,Tick);
-            overlay.Pressed+=delegate {if(!ready && clock.ElapsedMilliseconds>100)Reverse(!motion.Opening);};
+            overlay.Pressed+=delegate {if(observePointer && !ready && clock.ElapsedMilliseconds>100)Reverse(!motion.Opening);};
             panel.DedicatedClose=()=>Reverse(false);
-            if(liveBackdropOwner!=IntPtr.Zero)panel.EnableAppleLiveBackdrop(liveBackdropOwner);Snapshot();
+            if(liveBackdropOwner!=IntPtr.Zero)panel.CaptureOpeningBackdrop(liveBackdropOwner);Snapshot();
             down=IsPressed();
         }
         void RefreshGeometry(){
             target=DedicatedPanelGeometry.Target(entry,panel.Size,work);
+            if(sourceTheme==13){
+                int x=entry.Left+entry.Width/2-panel.Width/2,y=entry.Top+entry.Height/2-panel.Height/2;
+                target.Location=new Point(Math.Max(work.Left,Math.Min(work.Right-panel.Width,x)),Math.Max(work.Top,Math.Min(work.Bottom-panel.Height,y)));
+            }
             panel.Location=target.Location;
             canvas=Rectangle.Union(entry,target);canvas.Inflate(12,12);canvas=Rectangle.Intersect(canvas,work);
             endRing=new PointF(target.X+panel.DedicatedRingCenter.X,target.Y+panel.DedicatedRingCenter.Y);
@@ -73,10 +78,18 @@ namespace JiGe {
             motion.Begin(clock.ElapsedMilliseconds);pump.Start();
         }
         bool IsPressed(){return observePointer && ((GetAsyncKeyState(1)&0x8000)!=0 || (GetAsyncKeyState(2)&0x8000)!=0);}
+        // Pixel transitions in DedicatedPanelArt read only the full source and full
+        // panel. Building independent layers here also builds a cold, unused mask.
+        internal static bool NeedsLayers(int theme){return theme!=13;}
         void Snapshot(){
             if(panel.IsDisposed||snapshotting||disposed)return;snapshotting=true;
             try{
-                var next=panel.SnapshotDedicated();var without=context.Audio?panel.SnapshotAudioWithoutRing(next):panel.SnapshotDedicated(true);var backdrop=panel.DedicatedBackdropSnapshot();var ring=panel.DedicatedRingSnapshot();
+                var next=panel.SnapshotDedicated();
+                if(!NeedsLayers(sourceTheme)){
+                    if(snapshot!=null)snapshot.Dispose();
+                    snapshot=next;capturedRevision=panel.DedicatedVisualRevision;return;
+                }
+                var without=context.Audio?panel.SnapshotAudioWithoutRing(next):panel.SnapshotDedicated(true);var backdrop=panel.DedicatedBackdropSnapshot();var ring=panel.DedicatedRingSnapshot();
                 if(snapshot!=null)snapshot.Dispose();if(snapshotWithoutRing!=null)snapshotWithoutRing.Dispose();if(snapshotBackdrop!=null)snapshotBackdrop.Dispose();if(snapshotNativeRing!=null)snapshotNativeRing.Dispose();
                 snapshot=next;snapshotWithoutRing=without;snapshotBackdrop=backdrop;snapshotNativeRing=ring;capturedRevision=panel.DedicatedVisualRevision;
                 if(audioLayers!=null)audioLayers.Dispose();audioLayers=context.Audio?new DedicatedAudioLayers(without,sections,endRing,target,endRadius):null;
@@ -141,7 +154,7 @@ namespace JiGe {
             if(snapshot!=null)snapshot.Dispose();
             if(snapshotWithoutRing!=null)snapshotWithoutRing.Dispose();if(snapshotBackdrop!=null)snapshotBackdrop.Dispose();if(snapshotNativeRing!=null)snapshotNativeRing.Dispose();
             if(audioLayers!=null)audioLayers.Dispose();
-            source.Dispose();shell.Dispose();others.Dispose();selected.Dispose();
+            source.Dispose();if(shell!=null)shell.Dispose();if(others!=null)others.Dispose();if(selected!=null)selected.Dispose();
         }
     }
     internal sealed partial class Widget {
@@ -184,27 +197,30 @@ namespace JiGe {
             var entry=new Rectangle(Position(),new Size(Pixels(width),Pixels(height)));
             var work=Screen.FromRectangle(entry).WorkingArea;
             // Test before applying scale so the same pane can be fitted if the anchor is unavailable.
-            float sc=Math.Max(.75f,Math.Min(2.5f,dpi))*.90f;
-            if(pane.Width*sc>work.Width||pane.Height*sc>work.Height)return false;
-            pane.ApplyDedicatedScale(dpi);
+            float panelScale=pane.FitMiniScale(dpi,work.Size);
+            if(panelScale<dpi)return false;
+            pane.ApplyDedicatedScale(panelScale);
             var all=tiles.ToArray();
             var original=DedicatedWidgetImage(all);
-            // Keep the real layout ornaments in the transition shell: zero-alpha tiles are not painted, but reserve the identical decoration slots.
-            var shell=DedicatedWidgetImage(all.Select(t=>new WidgetTile{Device=t.Device,Reading=t.Reading,X=t.X,Y=t.Y,Size=t.Size,Alpha=0}));
-            // Keep every source label (including the selected one) at its actual position.
-            // The source label layer uses the real WidgetArt typography/state, never hand-painted clone text.
-            var others=DedicatedWidgetImage(all.Where(t=>t.Device.Id!=device.Id),false);
-            using(var labels=DedicatedWidgetImage(new[]{chosen},false,true,false))using(var g=Graphics.FromImage(others))g.DrawImageUnscaled(labels,0,0);
             float cx=chosen.X*Zoom,cy=(chosen.Y+60)*Zoom,rad=36*Zoom*chosen.Size;
-            int cropRadius=(int)Math.Ceiling(rad+8*Zoom*chosen.Size);
-            var cut=new Bitmap(cropRadius*2,cropRadius*2,PixelFormat.Format32bppPArgb);
-            using(var selected=DedicatedWidgetImage(new[]{chosen},false,false,true))using(var g=Graphics.FromImage(cut))
-                g.DrawImage(selected,new Rectangle(Point.Empty,cut.Size),new Rectangle((int)cx-cropRadius,(int)cy-cropRadius,cut.Width,cut.Height),GraphicsUnit.Pixel);
-            dedicatedPanel=new DedicatedPanelHost(pane,context,entry,work,original,shell,others,cut,new PointF(entry.Left+cx,entry.Top+cy),rad,
-                MotionAllowed,EndDedicatedPanel,true,ThemeCatalog.Foreground(ui,ThemeCatalog.Adaptive(ui.WidgetTheme)?desktopGlass.DeviceForeground(device.Id):desktopGlass.Foreground),Handle,Zoom,ThemeCatalog.CornerRadius(ui),ui.WidgetTheme);
+            Bitmap shell=null,others=null,cut=null;
+            if(DedicatedPanelHost.NeedsLayers(ui.WidgetTheme)){
+                // Keep the real layout ornaments in the transition shell: zero-alpha tiles are not painted, but reserve the identical decoration slots.
+                shell=DedicatedWidgetImage(all.Select(t=>new WidgetTile{Device=t.Device,Reading=t.Reading,X=t.X,Y=t.Y,Size=t.Size,Alpha=0}));
+                // Keep every source label (including the selected one) at its actual position.
+                // The source label layer uses the real WidgetArt typography/state, never hand-painted clone text.
+                others=DedicatedWidgetImage(all.Where(t=>t.Device.Id!=device.Id),false);
+                using(var labels=DedicatedWidgetImage(new[]{chosen},false,true,false))using(var g=Graphics.FromImage(others))g.DrawImageUnscaled(labels,0,0);
+                int cropRadius=(int)Math.Ceiling(rad+8*Zoom*chosen.Size);
+                cut=new Bitmap(cropRadius*2,cropRadius*2,PixelFormat.Format32bppPArgb);
+                using(var selected=DedicatedWidgetImage(new[]{chosen},false,false,true))using(var g=Graphics.FromImage(cut))
+                    g.DrawImage(selected,new Rectangle(Point.Empty,cut.Size),new Rectangle((int)cx-cropRadius,(int)cy-cropRadius,cut.Width,cut.Height),GraphicsUnit.Pixel);
+            }
+            dedicatedPanel=new DedicatedPanelHost(pane,context,entry,work,original,shell,others,cut,new PointF(entry.Left+cx,entry.Top+cy+(ui.WidgetTheme==13?32*Zoom:0)),rad,
+                MotionAllowed,EndDedicatedPanel,!candidateLiveCheck,ThemeCatalog.Foreground(ui,ThemeCatalog.Adaptive(ui.WidgetTheme)?desktopGlass.DeviceForeground(device.Id):desktopGlass.Foreground),Handle,Zoom,ThemeCatalog.CornerRadius(ui),ui.WidgetTheme);
             miniPress.Cancel();tapMotion.Reset();hovered=null;
             // Keep widget's ordinary Bounds/anchor and Window.Visible intact. Alpha zero removes its hit-test pixels.
-            dedicatedPanel.Start();
+            if(candidateLiveCheck){int frameNo=0;string name=device.Kind;string proof=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"实际程序回归");Directory.CreateDirectory(proof);dedicatedPanel.FramePresented+=delegate(Bitmap bitmap,Rectangle rect){int n=frameNo++;if(n%3!=0)return;using(var shot=(Bitmap)bitmap.Clone())shot.Save(Path.Combine(proof,"实际-"+name+"-转场-"+n.ToString("D3")+".png"),ImageFormat.Png);CaptureCandidateDesktop(rect,Path.Combine(proof,"桌面实机-"+name+"-转场-"+n.ToString("D3")+".png"));};} dedicatedPanel.Start();
             using(var invisible=new Bitmap(Math.Max(1,entry.Width),Math.Max(1,entry.Height),PixelFormat.Format32bppPArgb))
                 WidgetArt.Present(Handle,invisible,entry.Location,0);
             return true;
@@ -221,3 +237,4 @@ namespace JiGe {
         }
     }
 }
+

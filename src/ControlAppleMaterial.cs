@@ -13,13 +13,13 @@ namespace JiGe {
     // navigation and toolbar surfaces are glass; content remains readable matte UI.
     internal sealed partial class ControlPanelWindow {
         Bitmap controlScene, railGlass, headerGlass, railPanelBase;
-        DateTime nextBackdropCapture;
+
         Size lastRailSize,lastHeaderSize; bool lastMaterialDark,lastMaterialHighContrast, materialReady; int materialRevision;
         readonly Dictionary<string,Bitmap> staticPreviewFrames=new Dictionary<string,Bitmap>(); long previewBytes;
         readonly Dictionary<string,Bitmap> quietPills=new Dictionary<string,Bitmap>(); long quietPillBytes;
-        long controlSceneHash;
+        
         Rectangle controlSceneBounds;
-        readonly Timer controlMaterialTimer=new Timer{Interval=33};
+
         readonly Timer pageMotionTimer=new Timer{Interval=16};
         readonly Stopwatch pageMotionClock=new Stopwatch();
         SmoothPanel pageMotionOverlay;
@@ -37,10 +37,8 @@ namespace JiGe {
             LocationChanged+=delegate{RequestNavigationMotion();};
             Resize+=delegate{RequestNavigationMotion();};
             InitializeNavigationPointer(); navigationProjectionTimer.Tick+=delegate{ProjectNavigation(false);bool pointerActive=TickNavigationPointer();if(!pointerActive&&DateTime.UtcNow-lastNavigationMotion>TimeSpan.FromMilliseconds(180)&&!navigationProjectionPending&&!projectionDirty)navigationProjectionTimer.Stop();};
-            controlMaterialTimer.Tick+=delegate{if(!testMode&&Visible&&WindowState!=FormWindowState.Minimized)RefreshControlMaterial();};
-            Shown+=delegate {StartThemeThumbWarmup();if(!testMode){nextBackdropCapture=DateTime.MinValue;RefreshControlMaterial();controlMaterialTimer.Start();}};
-            Deactivate+=delegate{nextBackdropCapture=DateTime.UtcNow.AddMilliseconds(350);};
-            Activated+=delegate{nextBackdropCapture=DateTime.UtcNow.AddMilliseconds(100);};
+            Load+=delegate {if(!testMode){Arrange();CaptureOpeningGlass();}};
+            Shown+=delegate {StartThemeThumbWarmup();};
             pageMotionTimer.Tick+=delegate{
                 if(pageMotionOverlay==null||pageMotionOverlay.IsDisposed){EndPageMotion();return;}
                 if(pageMotionClock.ElapsedMilliseconds>=210){EndPageMotion();return;}
@@ -51,11 +49,7 @@ namespace JiGe {
         void SyncRailTheme(){if(railLight==null||railDark==null)return;railLight.Tag=!dark;railDark.Tag=dark;StyleButton(railLight,!dark,false);StyleButton(railDark,dark,false);railLight.AccessibleDescription=!dark?"当前显示浅色":"切换为浅色";railDark.AccessibleDescription=dark?"当前显示深色":"切换为深色";railLight.Invalidate();railDark.Invalidate();}
         void SelectRailTheme(int mode){if(prefs.Theme==mode)return;int scroll=ContentPosition();var old=SnapshotPage();prefs.Theme=mode;Save();RestyleCurrentPanel();SyncRailTheme();SetContentScroll(scroll);BeginPageMotion(old);}
         void ArrangeRailTheme(bool narrow){if(railLight==null||railDark==null)return;int y=(int)(rail.Height/scale);if(narrow){railLight.Text="☀";railDark.Text="☾";Place(rail,railLight,8,y-84,40,36);Place(rail,railDark,8,y-44,40,36);}else{railLight.Text="☀  浅色";railDark.Text="☾  深色";Place(rail,railLight,12,y-48,88,36);Place(rail,railDark,104,y-48,88,36);}}
-        void ClearControlScene(){if(controlScene!=null)controlScene.Dispose();controlScene=null;controlSceneHash=0;controlSceneBounds=Rectangle.Empty;navigationSourceRevision++;}
-        void RefreshControlMaterial(){
-            if(IsDisposed||!IsHandleCreated||testMode||SystemInformation.HighContrast||Form.ActiveForm!=this||DateTime.UtcNow<nextBackdropCapture||WindowState==FormWindowState.Minimized)return;
-            QueueNavigationCapture();
-        }
+        void ClearControlScene(){if(controlScene!=null)controlScene.Dispose();controlScene=null;controlSceneBounds=Rectangle.Empty;navigationSourceRevision++;}
         // Actual optical renderer with synthetic, coordinate-known input in native fixtures.
         internal void SetControlDesignScene(Bitmap image){
             Rectangle bounds;if(!MiniBackdropCapture.TryPhysicalWindowBounds(Handle,out bounds))bounds=Bounds;
@@ -363,6 +357,6 @@ namespace JiGe {
         }
         void EndPageMotion(){pageMotionTimer.Stop();if(pageMotionOverlay!=null){pageMotionOverlay.Dispose();pageMotionOverlay=null;}
             if(pageMotionFrom!=null){pageMotionFrom.Dispose();pageMotionFrom=null;}if(pageMotionTo!=null){pageMotionTo.Dispose();pageMotionTo=null;}}
-        void DisposeApplePanel(){navMotionTimer.Stop();navMotionTimer.Dispose();if(navPillFrame!=null)navPillFrame.Dispose();EndPageMotion();pageMotionTimer.Dispose();controlMaterialTimer.Dispose();DisposeNavigationMotion();ClearControlScene();ClearQuietPills();ClearPreviewFrames();if(railPanelBase!=null)railPanelBase.Dispose();DisposeThemeThumbs();if(railGlass!=null)railGlass.Dispose();if(headerGlass!=null)headerGlass.Dispose();}
+        void DisposeApplePanel(){navMotionTimer.Stop();navMotionTimer.Dispose();if(navPillFrame!=null)navPillFrame.Dispose();EndPageMotion();pageMotionTimer.Dispose();DisposeNavigationMotion();ClearControlScene();ClearQuietPills();ClearPreviewFrames();if(railPanelBase!=null)railPanelBase.Dispose();DisposeThemeThumbs();if(railGlass!=null)railGlass.Dispose();if(headerGlass!=null)headerGlass.Dispose();}
     }
 }

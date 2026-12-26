@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -15,11 +15,11 @@ namespace JiGe {
     }
     internal sealed class DedicatedPanelMotion {
         internal const int PressMs=120,ExpandMs=560,RingMs=380,StaggerMs=47,FadeMs=110,CollapseMs=460;
-        DedicatedPose from=DedicatedPose.Closed;
+        readonly bool star;internal DedicatedPanelMotion(bool star=false){this.star=star;}DedicatedPose from=DedicatedPose.Closed;
         bool opening=true,fresh=true;
         long origin;
         internal bool Opening {get{return opening;}}
-        internal bool Finished(long now){return now-origin>=(opening?PressMs+ExpandMs:FadeMs+CollapseMs);}
+        internal bool Finished(long now){return now-origin>=(star?(opening?800:700):(opening?PressMs+ExpandMs:FadeMs+CollapseMs));}
         static float C(float t){return Math.Max(0,Math.Min(1,t));}
         static float S(float t){t=C(t);return t*t*(3-2*t);}
         static float L(float a,float b,float t){return a+(b-a)*t;}
@@ -27,7 +27,7 @@ namespace JiGe {
         internal void Reverse(bool open,long now){from=At(now);origin=now;opening=open;fresh=false;}
         internal DedicatedPose At(long now) {
             float t=Math.Max(0,now-origin);
-            if(Finished(now))return opening?DedicatedPose.Open:DedicatedPose.Closed;
+            if(Finished(now))return opening?DedicatedPose.Open:DedicatedPose.Closed;if(star){float duration=opening?800f:700f;float u=C((opening?t:duration-t)/duration);float eased=.64f*S(u)+.36f*u;float q=opening?L(from.Shell,1,eased):from.Shell*eased;return new DedicatedPose{Shell=q,Ring=q,Others=1-q,Ripple=1,A0=q,A1=q,A2=q,A3=q};}
             if(opening) {
                 // The outer silhouette settles once, monotonically. Keep the small
                 // tactile rebound on the moving glyph, never on a second shell.
@@ -214,6 +214,9 @@ namespace JiGe {
             float departure=Math.Max(Math.Max(p.Shell/.14f,p.Ring/.18f),Math.Max(p.Press/.80f,(1-p.Others)/.77f));
             return 1-DockV2.Smooth(departure);
         }
+ static GraphicsPath StepPath(Rectangle r){int s=4;var path=new GraphicsPath();path.AddPolygon(new[]{new Point(r.X+2*s,r.Y),new Point(r.Right-2*s,r.Y),new Point(r.Right-2*s,r.Y+s),new Point(r.Right-s,r.Y+s),new Point(r.Right-s,r.Y+2*s),new Point(r.Right,r.Y+2*s),new Point(r.Right,r.Bottom-2*s),new Point(r.Right-s,r.Bottom-2*s),new Point(r.Right-s,r.Bottom-s),new Point(r.Right-2*s,r.Bottom-s),new Point(r.Right-2*s,r.Bottom),new Point(r.X+2*s,r.Bottom),new Point(r.X+2*s,r.Bottom-s),new Point(r.X+s,r.Bottom-s),new Point(r.X+s,r.Bottom-2*s),new Point(r.X,r.Bottom-2*s),new Point(r.X,r.Y+2*s),new Point(r.X+s,r.Y+2*s),new Point(r.X+s,r.Y+s),new Point(r.X+2*s,r.Y+s)});return path;}
+ static void ImagePart(Graphics g,Bitmap src,Rectangle dst,Rectangle from,float a){if(dst.Width<1||dst.Height<1||a<=.001)return;if(a>=.999f){g.DrawImage(src,dst,from.X,from.Y,from.Width,from.Height,GraphicsUnit.Pixel);return;}using(var attr=new ImageAttributes()){attr.SetColorMatrix(new ColorMatrix{Matrix33=a});g.DrawImage(src,dst,from.X,from.Y,from.Width,from.Height,GraphicsUnit.Pixel,attr);}}
+ static void Nine(Graphics g,Bitmap img,Rectangle box,int srcCorner,int dstCorner,float a){int[] sx={0,srcCorner,img.Width-srcCorner,img.Width},sy={0,srcCorner,img.Height-srcCorner,img.Height},dx={box.Left,box.Left+dstCorner,box.Right-dstCorner,box.Right},dy={box.Top,box.Top+dstCorner,box.Bottom-dstCorner,box.Bottom};for(int y=0;y<3;y++)for(int x=0;x<3;x++){if(x==1&&y==1)continue;ImagePart(g,img,Rectangle.FromLTRB(dx[x],dy[y],dx[x+1],dy[y+1]),Rectangle.FromLTRB(sx[x],sy[y],sx[x+1],sy[y+1]),a);}}
         internal static Bitmap Render(DedicatedPose p,Rectangle canvas,Rectangle entry,Rectangle target,Bitmap source,Bitmap shell,Bitmap others,
                 Bitmap selected,Bitmap panel,PointF originalRing,PointF headerRing,float sourceRadius,float targetRadius,QuickDeviceContext context,RectangleF[] sections,Color finalColor,Bitmap reusable=null,Color originalForeground=default(Color),Bitmap panelWithoutRing=null,Bitmap panelBackdrop=null,Bitmap nativeRing=null,int luxuryTheme=0,DedicatedAudioLayers audioLayers=null,float sourceZoom=0,float sourceCorner=30,int sourceTheme=0){
             var result=reusable??new Bitmap(Math.Max(1,canvas.Width),Math.Max(1,canvas.Height),PixelFormat.Format32bppPArgb);
@@ -222,6 +225,57 @@ namespace JiGe {
                 g.TranslateTransform(-canvas.Left,-canvas.Top);
                 if(p.Shell==0&&p.Ring==0&&p.Press==0&&p.Others>=1){g.ResetTransform();g.CompositingMode=CompositingMode.SourceCopy;g.DrawImageUnscaled(source,entry.X-canvas.X,entry.Y-canvas.Y);return result;}
                 if(p.Shell>=1&&p.Ring>=1&&p.A0>=1&&p.A1>=1&&p.A2>=1&&p.A3>=1){g.ResetTransform();g.CompositingMode=CompositingMode.SourceCopy;g.DrawImageUnscaled(panel,target.X-canvas.X,target.Y-canvas.Y);return result;}
+                if(sourceTheme==13){
+                    float q=Math.Max(0,Math.Min(1,p.Shell));
+                    g.SmoothingMode=SmoothingMode.None;g.InterpolationMode=InterpolationMode.NearestNeighbor;g.PixelOffsetMode=PixelOffsetMode.Half;
+                    var visual=Rectangle.FromLTRB((int)Math.Round(entry.Left+(target.Left-entry.Left)*q),(int)Math.Round(entry.Top+(target.Top-entry.Top)*q),(int)Math.Round(entry.Right+(target.Right-entry.Right)*q),(int)Math.Round(entry.Bottom+(target.Bottom-entry.Bottom)*q));
+                    // Both directions use the same normalized progress. The widget
+                    // settles just outside the panel front, never as a final full-frame swap.
+                    float sx=Math.Max(Math.Abs(target.Left-originalRing.X),Math.Abs(target.Right-originalRing.X));
+                    float sy=Math.Max(Math.Abs(target.Top-originalRing.Y),Math.Abs(target.Bottom-originalRing.Y));
+                    float span=Math.Max(1,(float)Math.Sqrt(sx*sx+sy*sy));
+                    const int cell=8;
+                    if(q<1f){
+                      float front=(q-.12f)/.88f*1.18f-.03f;
+                      for(int y=0;y<entry.Height;y+=cell){
+                        int h=Math.Min(cell,entry.Height-y),run=-1;
+                        for(int x=0;x<entry.Width+cell;x+=cell){
+                          int w=Math.Min(cell,entry.Width-x);
+                          float dx=entry.X+x+w*.5f-originalRing.X,dy=entry.Y+y+h*.5f-originalRing.Y;
+                          float distance=(float)Math.Sqrt(dx*dx+dy*dy)/span;
+                          float delta=Math.Min(distance,.98f)-front+((x/cell*37+y/cell*17)%7-3)*.009f;
+                          if(w>0&&delta>=.055f){if(run<0)run=x;continue;}
+                          if(run>=0){
+                            int length=Math.Min(x,entry.Width)-run;
+                            ImagePart(g,source,new Rectangle(entry.X+run,entry.Y+y,length,h),new Rectangle(run,y,length,h),1);run=-1;
+                          }
+                          if(w>0&&delta>-.055f){
+                            float a=DockV2.Smooth((delta+.055f)/.11f);
+                            ImagePart(g,source,new Rectangle(entry.X+x,entry.Y+y,w,h),new Rectangle(x,y,w,h),a);
+                          }
+                        }
+                      }
+                    }
+                    var save=g.Save();
+                    {
+                     var interior=visual;g.SetClip(interior);
+                     float max=1;foreach(var pt in new[]{new Point(target.Left,target.Top),new Point(target.Right,target.Top),new Point(target.Left,target.Bottom),new Point(target.Right,target.Bottom)}){float dx=pt.X-originalRing.X,dy=pt.Y-originalRing.Y;max=Math.Max(max,(float)Math.Sqrt(dx*dx+dy*dy));}
+                     float wave=Math.Max(0,(q-.12f)/.88f)*1.18f;int step=8;var frontier=new System.Collections.Generic.List<Rectangle>();
+                     for(int yy=0;yy<target.Height;yy+=step){int bh=Math.Min(step,target.Height-yy),run=-1,last=-1;
+                       for(int xx=0;xx<target.Width;xx+=step){int bw=Math.Min(step,target.Width-xx);bool reveal=false;
+                         if(bw>0){var r=new Rectangle(target.X+xx,target.Y+yy,bw,bh);if(interior.IntersectsWith(r)){
+                           float dx=r.Left+bw*.5f-originalRing.X,dy=r.Top+bh*.5f-originalRing.Y;float age=wave-(float)Math.Sqrt(dx*dx+dy*dy)/max-((xx/step*37+yy/step*17)%7)*.008f;reveal=age>=.105f;
+                           if(age>=-.015f&&age<.105f&&q>.015f&&q<.985f){int k=age<.03f?3:age<.065f?5:7;int pad=(step-k)/2;frontier.Add(new Rectangle(r.X+pad,r.Y+pad,Math.Min(k,bw),Math.Min(k,bh)));}}}
+                         if(reveal){if(run<0)run=xx;last=xx+bw;}
+                         else if(run>=0){var dest=new Rectangle(target.X+run,target.Y+yy,last-run,bh);var cs=g.CompositingMode;g.CompositingMode=CompositingMode.SourceCopy;ImagePart(g,panel,dest,new Rectangle(run,yy,last-run,bh),1);g.CompositingMode=cs;run=-1;}
+                       }
+                       if(run>=0){var dest=new Rectangle(target.X+run,target.Y+yy,last-run,bh);var cs=g.CompositingMode;g.CompositingMode=CompositingMode.SourceCopy;ImagePart(g,panel,dest,new Rectangle(run,yy,last-run,bh),1);g.CompositingMode=cs;}
+                     }
+                     int phaseX=(Math.Max(400,target.Width)-target.Width)/2-target.X,phaseY=(Math.Max(400,target.Height)-target.Height)/2-target.Y;
+                     foreach(var r in frontier){StarSkin.F(g,((r.X+phaseX)/8+(r.Y+phaseY)/8)%3==0?StarSkin.Cyan:((r.X+phaseX)/8+(r.Y+phaseY)/8)%3==1?StarSkin.C(0xda83fb):StarSkin.C(0x9868da),r.X,r.Y,r.Width,r.Height);if(r.Width>=5){StarSkin.F(g,StarSkin.C(0xeac9ff),r.X,r.Y,r.Width-1,1);StarSkin.F(g,StarSkin.C(0x7547aa),r.X,r.Bottom-1,r.Width,1);}}
+                    }g.Restore(save);
+                    return result;
+                }
                 float v=Math.Min(1,p.Shell);
                 float sourceScale=sourceZoom>0?sourceZoom:sourceRadius/36f;
                 var sourceRect=new RectangleF(6*sourceScale,4*sourceScale,shell.Width-12*sourceScale,shell.Height-16*sourceScale);
@@ -307,3 +361,10 @@ namespace JiGe {
         internal void Draw(DockDib dib,Rectangle canvas){if(!dib.Present(Handle,canvas))throw new System.ComponentModel.Win32Exception();if(!Visible)Show();}
     }
 }
+
+
+
+
+
+
+

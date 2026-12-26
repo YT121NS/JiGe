@@ -1,4 +1,5 @@
-﻿using System;
+﻿using System.IO;
+using System;
 using System.Drawing;
 using System.Linq;
 using System.Windows.Forms;
@@ -60,15 +61,15 @@ namespace JiGe {
             });
             menu.Opening+=delegate {
                 dockChoice.Visible=dockOff.Visible=ui.EdgeAutoHide;
-                RebuildDockChoices(ui.WidgetTheme==10||ui.WidgetTheme==12);CheckOptions(dockChoice,ui.EffectiveDockStyle);
+                RebuildDockChoices(WidgetUiPreferences.HasSpecialDockStyles(ui.WidgetTheme));CheckOptions(dockChoice,ui.EffectiveDockStyle);
                 nearSince=-1;leaveSince=-1;
             };
         }
         void RebuildDockChoices(bool special){
-            int count=special?6:4;if(dockChoice.DropDownItems.Count==count)return;
+            int count=special?6:4;if(dockChoice.DropDownItems.Count==count){if(count==6&&ui.WidgetTheme==13){dockChoice.DropDownItems[4].Text="星环专属";dockChoice.DropDownItems[5].Text="火箭·星门跃迁";}else if(count==6){dockChoice.DropDownItems[4].Text=DockV2.StyleName(4);dockChoice.DropDownItems[5].Text=DockV2.StyleName(5);}return;}
             var old=dockChoice.DropDownItems.Cast<ToolStripItem>().ToArray();
             dockChoice.DropDownItems.Clear();foreach(var item in old)item.Dispose();
-            for(int i=0;i<count;i++)AddOption(dockChoice,DockV2.StyleName(i),i,n=>{
+            for(int i=0;i<count;i++)AddOption(dockChoice,ui.WidgetTheme==13&&i>=4?(i==4?"星环专属":"火箭·星门跃迁"):DockV2.StyleName(i),i,n=>{
                 var live=WidgetUiPreferences.Load();live.SetEffectiveDockStyle(n);
                 if(live.Save())LoadWidgetUi(true);
             });
@@ -96,7 +97,7 @@ namespace JiGe {
         bool DockHasData() {return OrderedTiles().Any(d=>DockV2Device.From(d,null)!=null);}
         bool DockEligible() {return !closing && Visible && ui!=null && ui.EdgeAutoHide && !dockSuppressed &&
             !WidgetInteraction.HideForGame(gameActive,ui.AutoHideGame) && DockHasData();}
-        bool DockBlocked() {
+        bool DockBlocked() {if(candidateLiveCheck&&candidateEdgeOpening)return true;
             return DedicatedPanelActive || PendingDedicatedDock || dragging || sortDragging!=null || dockPressed || menu.Visible ||
                 (quickCenter!=null && !quickCenter.IsDisposed && quickCenter.Visible) ||
                 (controlPanel!=null && !controlPanel.IsDisposed && controlPanel.Visible && controlPanel.DockBlocksCollapse) ||
@@ -142,9 +143,9 @@ namespace JiGe {
         void DockMoveTo(bool open) {
             // Remain above the foreground app while the user opens a visible capsule.
             if(!open || dockMotion.Q>0)SetDockLift(true);
-            long now=dockClock.ElapsedMilliseconds;bool reversing=dockMotion.Running && dockMotion.Open!=open;
+            bool portal=ui.WidgetTheme==13&&ui.EffectiveDockStyle==5;int maxAdvance=portal?24:0;long now=dockClock.ElapsedMilliseconds;bool reversing=dockMotion.Running && dockMotion.Open!=open;
             if(reversing) {
-                dockMotion.Tick(now);
+                dockMotion.Tick(now,maxAdvance);
                 var pool=DockPool();var choice=DockV2.Select(pool,ui.EffectiveDockStyle,ui.DockCount,ui.EffectiveDockStyle==3?new[]{ui.DockFocus}:ui.DockPins,dockDCurrent==null?null:dockDCurrent.Id);
                 var closed=DockV2.ClosedSize(ui.EffectiveDockStyle,choice.Length,dockSide,ui.WidgetTheme);
                 var page=tiles.Select(t=>pool.FirstOrDefault(d=>d.Id==t.Device.Id)).Where(d=>d!=null).ToArray();
@@ -153,9 +154,10 @@ namespace JiGe {
                 correctionW=lastDockSize.Width-baseline.Width;correctionH=lastDockSize.Height-baseline.Height;correctionAt=now;
             } else correctionW=correctionH=0;
             if(!reversing || dockOpenImage==null)CaptureDockOpenImage();
-            dockMotion.Reverse(open,now,MotionAllowed?ui.Motion:0,DockV2.Special(ui.EffectiveDockStyle,ui.WidgetTheme)?560:0);
+            if(portal)now=dockClock.ElapsedMilliseconds; // Start the clock after any source snapshot work.
+            dockMotion.Reverse(open,now,MotionAllowed?ui.Motion:0,DockV2.Special(ui.EffectiveDockStyle,ui.WidgetTheme)?560:0,maxAdvance);
             if(dockMotion.Running)dockPump.Start();
-            if(open)PlaceDockOpen();
+            if(open && !(ui.WidgetTheme==13&&ui.EffectiveDockStyle==5))PlaceDockOpen();
             dockCollapsed=dockMotion.Q>.99f && !dockMotion.Running;
             if(!dockTimer.Enabled)dockTimer.Start();
             Render();
@@ -172,7 +174,7 @@ namespace JiGe {
             if(dockSide==DockSide.None)return;
             long now=dockClock.ElapsedMilliseconds;
             bool wasAnimating=dockMotion.Running;
-            bool redraw=dockMotion.Tick(now);
+            bool redraw=dockMotion.Tick(now,ui.WidgetTheme==13&&ui.EffectiveDockStyle==5?24:0);
             if(!dockMotion.Running && dockPump.Active)dockPump.Stop();
             int interval=dockMotion.Running || dockDPrevious!=null?16:dockCollapsed?30:50;
             if(dockTimer.Interval!=interval)dockTimer.Interval=interval;
@@ -240,6 +242,13 @@ namespace JiGe {
                 leaveSince=-1;DockMoveTo(true);
             } else {PlaceDockOpen();SaveSettings();}
         }
+        internal static Rectangle PortalFrame(Rectangle open,Rectangle shut,float q){
+            // DockV2Motion has already eased q. Interpolate the actual physical edges once.
+            return Rectangle.FromLTRB((int)Math.Round(open.Left+(shut.Left-open.Left)*(double)q),
+                (int)Math.Round(open.Top+(shut.Top-open.Top)*(double)q),
+                (int)Math.Round(open.Right+(shut.Right-open.Right)*(double)q),
+                (int)Math.Round(open.Bottom+(shut.Bottom-open.Bottom)*(double)q));
+        }
         bool RenderDock() {
             if(!DockEligible()) {ResetDockDraw();return false;}
             SyncDock(true);
@@ -275,13 +284,18 @@ namespace JiGe {
             var before=normalDockBounds;
             bool special=DockV2.Special(ui.EffectiveDockStyle,ui.WidgetTheme);
             lastDockSize=size;
-            dockFrame=DockV2.EndpointFrame(DockOrbit.PlaceLive(dockWork,dockScreen,dockPin,size,dockSide,q,Zoom),before,finish);
+            bool portal=ui.WidgetTheme==13&&ui.EffectiveDockStyle==5;
+            if(portal){
+                var shut=DockOrbit.PlaceLive(dockWork,dockScreen,dockPin,closed,dockSide,1,Zoom);
+                dockFrame=PortalFrame(before,shut,q);
+                lastDockSize=new SizeF(dockFrame.Width/Zoom,dockFrame.Height/Zoom);
+            }else dockFrame=DockV2.EndpointFrame(DockOrbit.PlaceLive(dockWork,dockScreen,dockPin,size,dockSide,q,Zoom),before,finish);
             // Paint one live shape for the entire moving segment. Refresh the
             // exact ordinary bitmap only after geometry/content have both settled.
-            if(DockV2.VisualProgress(q)<=.000001f)CaptureDockOpenImage();
+            if(portal ? dockOpenImage==null : DockV2.VisualProgress(q)<=.000001f)CaptureDockOpenImage();
             var logical=new SizeF(dockFrame.Width/Zoom,dockFrame.Height/Zoom);
             float visual=DockV2.VisualProgress(q);
-            var nextHits=special?new MiniHitTarget[0]:MiniHitRouting.DockTargets(logical,ui.EffectiveDockStyle,dockSide,visual,page,chosen,layout,ui.WidgetTheme);
+            var nextHits=special?new MiniHitTarget[0]:(ui.WidgetTheme==13&&q>=.78f?StarEdgePreview.HiddenHits(logical,ui.EffectiveDockStyle,dockSide,chosen):MiniHitRouting.DockTargets(logical,ui.EffectiveDockStyle,dockSide,visual,page,chosen,layout,ui.WidgetTheme));
             try {
                 var bitmap=dockBuffer.Ensure(Math.Max(Pixels(width)+Pixels(16),dockFrame.Width),Math.Max(Pixels(height)+Pixels(12),dockFrame.Height));
                 using(var g=Graphics.FromImage(bitmap)) {
@@ -296,8 +310,14 @@ namespace JiGe {
                 }
             }
             dockHitTargets=nextHits;dockHitFrame=dockFrame;dockHitZoom=Zoom;RememberNoticeDock(chosen,dockFrame);
+            if(candidateEdgeOnly)CandidateRecordPortal(dockFrame);
+            if(candidateLiveCheck&&ui.WidgetTheme==13&&dockMotion.Running&&((candidateDockFrameNo++%3==0)||(candidateEdgeOnly&&ui.Layout==3&&dockSide==DockSide.Right))){string path=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"实际程序回归");Directory.CreateDirectory(path);
+             int n=candidateDockFrameNo;if(!candidateEdgeOnly)CaptureCandidateDesktop(dockFrame,Path.Combine(path,"桌面实机-边缘-"+dockSide+"-"+n.ToString("D3")+".png"));
+             var img=dockBuffer.Ensure(Math.Max(2,dockFrame.Width),Math.Max(2,dockFrame.Height)).Clone(new Rectangle(0,0,dockFrame.Width,dockFrame.Height),System.Drawing.Imaging.PixelFormat.Format32bppPArgb);if(candidateEdgeOnly){string name="L"+ui.Layout+"-"+dockSide+"-"+(dockMotion.Open?"open":"close")+"-"+n.ToString("D3")+".png";candidatePortalFrames.Add(Tuple.Create(name,img));}else using(img)img.Save(Path.Combine(path,"透明原帧-边缘-"+dockSide+"-"+n.ToString("D3")+".png"),System.Drawing.Imaging.ImageFormat.Png);
+            }
             return true;
         }
+        int candidateDockFrameNo;
         float SpecialDockPulse(){
             if(!MotionAllowed||!DockV2.Special(ui.EffectiveDockStyle,ui.WidgetTheme))return 0;
             if(dockMotion.Open&&dockMotion.Running)return (float)Math.Sin(Math.PI*DockV2.Clamp(dockMotion.Phase/.34f));
@@ -307,16 +327,17 @@ namespace JiGe {
         void DrawDockFrame(Graphics g,Rectangle frame,SizeF logical,float q,DockV2Device[] page,DockV2Device[] chosen,
                 float cross,PointF[] layout,float finish,Rectangle normal) {
             DrawDockComposition(g,frame,logical,Zoom,ui,dockSide,q,page,chosen,dockDPrevious,cross,layout,finish,normal,dockOpenImage,
-                ui.BlurStrength==0&&ui.WidgetTheme!=3&&ui.WidgetTheme!=5?null:desktopGlass.Frame,SystemInformation.HighContrast?Color.Empty:desktopGlass.Foreground,SpecialDockPulse(),new SizeF(width,height),uiPage,uiPages,feedback,DeviceGlassInk);
+                ui.BlurStrength==0&&ui.WidgetTheme!=3&&ui.WidgetTheme!=5?null:desktopGlass.Frame,SystemInformation.HighContrast?Color.Empty:desktopGlass.Foreground,SpecialDockPulse(),new SizeF(width,height),uiPage,uiPages,feedback,DeviceGlassInk,ui.WidgetTheme==13?(Rectangle?)DockOrbit.PlaceLive(dockWork,dockScreen,dockPin,DockV2.ClosedSize(ui.EffectiveDockStyle,chosen.Length,dockSide,ui.WidgetTheme),dockSide,1,Zoom):null,dockMotion.Open);
         }
         // Shared by the real desktop widget and the hardware-free native acceptance host.
         // Tests present these exact bytes using the same DockDib, rather than redrawing a mock.
         internal static void DrawDockComposition(Graphics g,Rectangle frame,SizeF logical,float zoom,WidgetUiPreferences ui,DockSide side,float q,DockV2Device[] page,DockV2Device[] chosen,DockV2Device old,
-                float cross,PointF[] layout,float finish,Rectangle normal,Image openImage,Image background,Color ink,float pulse=0,SizeF exactOpenLogical=default(SizeF),int pageIndex=0,int pages=1,string info=null,Func<string,Color> deviceForeground=null) {
+                float cross,PointF[] layout,float finish,Rectangle normal,Image openImage,Image background,Color ink,float pulse=0,SizeF exactOpenLogical=default(SizeF),int pageIndex=0,int pages=1,string info=null,Func<string,Color> deviceForeground=null,Rectangle? starShut=null,bool opening=true) {
             var saved=g.Save();
             g.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy;
             using(var clear=new SolidBrush(Color.Transparent))g.FillRectangle(clear,0,0,frame.Width,frame.Height);
             g.Restore(saved);
+            if(ui.WidgetTheme==13){var cs=DockV2.ClosedSize(ui.EffectiveDockStyle,chosen.Length,side,13);var sr=starShut??new Rectangle(side==DockSide.Left?frame.Left:side==DockSide.Right?frame.Right-(int)Math.Round(cs.Width*zoom):frame.Left+(frame.Width-(int)Math.Round(cs.Width*zoom))/2,side==DockSide.Top?frame.Top:side==DockSide.Bottom?frame.Bottom-(int)Math.Round(cs.Height*zoom):frame.Top+(frame.Height-(int)Math.Round(cs.Height*zoom))/2,(int)Math.Round(cs.Width*zoom),(int)Math.Round(cs.Height*zoom));StarEdgePreview.DrawIntegrated(g,frame,zoom,ui.EffectiveDockStyle,side,q,opening,normal,sr,openImage,chosen);return;}
             float visual=DockV2.VisualProgress(q);
             // The only static image is the one-to-one ordinary renderer after
             // the entire moving shape and its tile geometry have converged.
@@ -330,3 +351,4 @@ namespace JiGe {
         }
     }
 }
+

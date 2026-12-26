@@ -40,3 +40,9 @@ panel-ui*.json
 *.gif
 !/docs/media/*.gif
 !/docs/media/*.mp4
+
+/qa/
+/bundled-feed/
+/sample-feed/
+*.jigetheme
+

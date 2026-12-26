@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -34,7 +34,7 @@ namespace JiGe {
     internal static class DockV2 {
         internal static readonly string[] Names={"A 光痕","B 双环","C 微点","D 低电优先"};
         internal static readonly string[] SpecialNames={"完整贴边","黑框收纳"};
-        internal static bool Special(int style,int theme){return (theme==10||theme==12)&&(style==4||style==5);}
+        internal static bool Special(int style,int theme){return (theme==10||theme==12||theme==13)&&(style==4||style==5);}
         internal static string StyleName(int style){return style>=4&&style<=5?SpecialNames[style-4]:Names[Math.Max(0,Math.Min(3,style))];}
         internal static float Clamp(float x){return Math.Max(0,Math.Min(1,x));}
         internal static float Smooth(float t){t=Clamp(t);return t*t*(3-2*t);}
@@ -42,7 +42,7 @@ namespace JiGe {
         internal static PointF Mix(PointF a,PointF b,float t){return new PointF(Mix(a.X,b.X,t),Mix(a.Y,b.Y,t));}
         internal static bool Across(DockSide side){return side==DockSide.Top||side==DockSide.Bottom;}
         internal static SizeF ClosedSize(int style,int count,DockSide side,int theme=0) {
-            if(Special(style,theme))return style==4?new SizeF(54,54):Across(side)?new SizeF(54,52):new SizeF(52,54);
+            if(theme==13)return StarEdgePreview.ClosedFor(style,side,count);if(Special(style,theme))return style==4?new SizeF(54,54):Across(side)?new SizeF(54,52):new SizeF(52,54);
             count=Math.Max(1,Math.Min(3,count));
             var dim=style==0?new SizeF(14,70):style==1?new SizeF(48,50+38*(count-1)):
                 style==2?new SizeF(20,24+14*(count-1)):new SizeF(94,44);
@@ -182,7 +182,7 @@ namespace JiGe {
         internal static float VisualProgress(float q){return Clamp(q)*(1-EndpointBlend(q));}
         internal static SizeF TransitSize(SizeF open,SizeF closed,float q,float phase,bool opening,int motion,
                 int style,int theme,DockSide side,DockV2Device[] page,DockV2Device[] chosen,PointF[] layout){
-            var size=LiveSize(open,closed,q,phase,opening,motion);
+            var size=LiveSize(open,closed,q,phase,opening,motion);if(theme==13)return size;
             if(style==1)size=DockOrbit.Fit(size,DockOrbit.Positions(DockOrbit.SourceOffsets(page,chosen,layout,side),side,q,theme),q);
             else size=FitTransit(size,style,side,q,page,chosen,layout);
             float finish=EndpointBlend(q);
@@ -210,24 +210,27 @@ namespace JiGe {
             if(motion==0){Q=b;Running=false;v=0;Phase=1;return true;}
             Phase=0;Running=true;return true;
         }
-        internal bool Tick(long now) {
+        internal bool Tick(long now,int maxAdvanceMs=0) {
             if(!Running)return false;
+            // For the portal only, do not skip visible easing positions when the UI thread misses a frame.
+            long step=last>0?Math.Max(0,now-last):0;if(maxAdvanceMs>0&&step>maxAdvanceMs)start+=step-maxAdvanceMs;
             float t=DockV2.Clamp((now-start)/(float)span);Phase=t;
             float prev=Q;
             // Hermite continuation carries the incoming derivative on an interrupted transition.
             float h=t*(1-t)*(1-t);
             Q=DockV2.Clamp(DockV2.Mix(a,b,DockV2.EaseLive(t,Open))+v*h);
-            if(last>0 && now>last && t<1 && now-start>0)SampleVelocity=(Q-prev)/(now-last);
+            if(last>0 && now>last && t<1 && now-start>0)SampleVelocity=(Q-prev)/Math.Max(1,maxAdvanceMs>0?Math.Min(step,maxAdvanceMs):step);
             last=now;
             if(t>=1){Q=b;Running=false;v=0;SampleVelocity=0;}
             return true;
         }
         float SampleVelocity;
-        internal bool Reverse(bool open,long now,int motion,int duration=0) {
-            Tick(now);
+        internal bool Reverse(bool open,long now,int motion,int duration=0,int maxAdvanceMs=0) {
+            Tick(now,maxAdvanceMs);
             if(!Running)SampleVelocity=0;
 
             return Set(open,now,motion,duration);
         }
     }
 }
+

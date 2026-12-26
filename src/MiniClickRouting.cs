@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Linq;
@@ -10,6 +10,17 @@ namespace JiGe {
         internal MiniHitTarget(string id,PointF center) {Id=id;Center=center;}
     }
     internal static class MiniHitRouting {
+        // Star's vertical device cells start under the painted header.  Hit the
+        // same separator-defined row and full right-hand device column as the art.
+        // Never let a lower battery bar resolve to the next device. Keep footer,
+        // left-side decoration and partly transitioned pages out of this route.
+        internal static WidgetTile StarVerticalPress(IEnumerable<WidgetTile> source,PointF p,float width,float height,bool numbers,bool paged){
+            float start=numbers?59:52,pitch=numbers?91:73,origin=start-3;
+            float end=height-(paged?21:numbers?18:15);
+            if(p.X<110||p.X>=width-17||p.Y<start||p.Y>=end)return null;
+            return source.Where(t=>t.Alpha>.15f&&p.Y>=t.Y+origin&&p.Y<t.Y+origin+pitch)
+                .OrderBy(t=>Math.Abs(p.Y-(t.Y+origin+pitch/2))).FirstOrDefault();
+        }
         internal static string Nearest(IEnumerable<MiniHitTarget> source,PointF cursor) {
             if(source==null)return null;
             return source.Select((target,index)=>new{target,index}).Where(x=>x.target!=null && !String.IsNullOrEmpty(x.target.Id))

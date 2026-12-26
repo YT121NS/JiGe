@@ -18,7 +18,7 @@ namespace JiGe {
         internal static bool Complete(string path) { return WidgetUiPreferences.Write(path,"welcome=1\r\n"); }
         internal static bool Apply(WidgetUiPreferences current,int theme,bool showPercent) {
             if(current==null || !ThemeCatalog.IsValid(theme))return false;
-            if(current.WidgetTheme!=theme){current.WidgetTheme=theme;current.Accent=ThemeCatalog.Accent(theme);}
+            if(current.LocalSkin!=null||current.WidgetTheme!=theme)current.UseNative(theme);
             current.ShowPercent=showPercent;
             return true;
         }
@@ -32,19 +32,35 @@ namespace JiGe {
             if(!Apply(current,theme,showPercent,layout))return false;
             current.EdgeAutoHide=edgeHide;current.SetEffectiveDockStyle(edgeMode);return true;
         }
+        internal const string StartupValue="JiGeDesktopWidget";
+        internal const string StartupKey=@"Software\Microsoft\Windows\CurrentVersion\Run";
+        internal const string StartupBlocked="Windows 已禁用此启动项。请在 Windows 设置 → 应用 → 启动中启用几格。";
+        // StartupApproved is owned by Windows. Both entry points only read it.
+        internal static bool StartupAllowed(string name) {
+            using(var approved=Registry.CurrentUser.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run",false)){
+                var raw=approved==null?null:approved.GetValue(name);
+                if(raw==null)return true;
+                var state=raw as byte[];
+                return state!=null && state.Length>0 && (state[0]==2||state[0]==6);
+            }
+        }
         internal static bool EnableStartup(string path) {
+            string reason;return EnableStartup(path,out reason);
+        }
+        internal static bool EnableStartup(string path,out string reason) {
+            reason="没有启用开机启动。请在几格控制面板中检查设置和程序路径。";
             if(ApplicationPaths.Isolated)return false;
             try {
                 if(String.IsNullOrWhiteSpace(path) || !File.Exists(path))return false;
-                using(var key=Registry.CurrentUser.CreateSubKey(@"Software\Microsoft\Windows\CurrentVersion\Run")) {
+                if(!StartupAllowed(StartupValue)){reason=StartupBlocked;return false;}
+                using(var key=Registry.CurrentUser.CreateSubKey(StartupKey)) {
                     if(key==null)return false;
-                    const string name="JiGeDesktopWidget";
                     string requested="\""+Path.GetFullPath(path)+"\"";
-                    object old=key.GetValue(name);
+                    object old=key.GetValue(StartupValue);
                     // First launch must not silently redirect an existing stable version.
                     if(old!=null && !String.Equals(old as string,requested,StringComparison.OrdinalIgnoreCase))return false;
-                    key.SetValue(name,requested,RegistryValueKind.String);
-                    return true;
+                    key.SetValue(StartupValue,requested,RegistryValueKind.String);
+                    return String.Equals(key.GetValue(StartupValue) as string,requested,StringComparison.OrdinalIgnoreCase);
                 }
             } catch(IOException) {return false;} catch(UnauthorizedAccessException) {return false;}
               catch(System.Security.SecurityException) {return false;} catch(ArgumentException) {return false;}
@@ -512,11 +528,13 @@ namespace JiGe {
                 bool completed=dialog.ShowDialog()==DialogResult.OK;
                 if(completed) {
                     FirstRunState.Apply(ui,dialog.Theme,dialog.ShowPercent,dialog.LayoutMode,dialog.EdgeHide,dialog.EdgeMode); CommitWidgetUi();
-                    if(dialog.EnableOnLogin && !FirstRunState.EnableStartup(Application.ExecutablePath))
-                        MessageBox.Show("没有启用开机启动，原有启动设置未改动。你可以在控制面板重新设置。","几格");
+                    string reason;
+                    if(dialog.EnableOnLogin && !FirstRunState.EnableStartup(Application.ExecutablePath,out reason))
+                        MessageBox.Show(reason,"几格");
                 }
                 FirstRunState.Complete(FirstRunState.PathName);
             }
         }
     }
 }
+

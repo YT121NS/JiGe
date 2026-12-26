@@ -1,0 +1,1 @@
+namespace JiGe {internal static class CatalogPins {internal static readonly string[] Pages={"8c82162899942503e4a00f1c2c9392e2053710d971ddbc6b89298a361be42c3c","ddd584a9484054601cadbfa01606de822892280069c291702ebc3ef2e12f407c"};}}
