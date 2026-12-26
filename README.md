@@ -19,6 +19,47 @@
 
 本版本对应源码及编译所需已验证运行载荷可从 1.0.3 Release 的 `JiGe-1.0.3-source.zip` 获取；Git 仓库保持源码审阅用途，不提交本地安装包、二进制缓存、测试配置或个人数据。
 
+## 1.0.3 最终版原生界面与动效
+
+以下为实际几格程序渲染与采样，设备数据为模拟示例，更新下载演示使用隔离测试、**不执行正式安装**。火箭和更新窗口来自最终 1.0.3 二进制；迷你面板与贴边动效来自 M7/M8 已验收的原生渲染帧，最终版保留相同视觉。
+
+### 主题中心 · 星旅像素
+
+![1.0.3 最终主题广场实绘](docs/media/v1.0.3-theme-center.png)
+
+![星旅像素点火、爆炸和回暖全流程（最终原生预览）](docs/media/v1.0.3-star-rocket.gif)
+
+### 软件更新
+
+![1.0.3 最终控制面板更新窗口](docs/media/v1.0.3-update-popup.png)
+
+![下载、校验、完成更新的原生界面示例](docs/media/v1.0.3-update-flow.gif)
+
+从 1.0.3 升级后续版本时使用新版更新流程；1.0.2 升级至 1.0.3 仍显示旧版更新界面。
+
+<details><summary>更新详情滚动到底</summary>
+
+![完整更新详情可滚动](docs/media/v1.0.3-update-notes.png)
+</details>
+
+### 迷你面板与贴边收展
+
+<details><summary>鼠标、键盘、音频迷你面板原生效果</summary>
+
+| 鼠标 | 键盘 | 音频 |
+|---|---|---|
+| ![鼠标原生动效](docs/media/v1.0.3-mini-mouse.gif) | ![键盘原生动效](docs/media/v1.0.3-mini-keyboard.gif) | ![音频原生动效](docs/media/v1.0.3-mini-audio.gif) |
+</details>
+
+<details><summary>上、下、左、右四边隐藏与展开（模拟设备实绘）</summary>
+
+| 左 | 右 |
+|---|---|
+| ![左侧原生收展](docs/media/v1.0.3-edge-left.gif) | ![右侧原生收展](docs/media/v1.0.3-edge-right.gif) |
+| 上 | 下 |
+| ![上侧原生收展](docs/media/v1.0.3-edge-top.gif) | ![下侧原生收展](docs/media/v1.0.3-edge-bottom.gif) |
+</details>
+
 ## 真实读数，不猜电量
 
 - 只显示已经可靠读取的电量，未知状态用设备图标和「未知」表达，不捏造百分比。
