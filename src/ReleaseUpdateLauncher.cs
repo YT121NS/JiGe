@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Diagnostics;
 using System.Threading;
@@ -14,9 +14,15 @@ namespace JiGe {
   internal static void LaunchSilent(string package,string target){
    if(!ReleaseUpdater.Installed(target))throw new InvalidDataException("安装目录不可信");
    string launcher=Path.Combine(Path.GetDirectoryName(package),"JiGe-update-launcher.exe");string program=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"几格电量探测.exe");File.Copy(program,launcher,false);
-   var process=Process.Start(new ProcessStartInfo(launcher,"--finish-update-silent "+SilentUpdateEngine.Quote(package)+" "+SilentUpdateEngine.Quote(Path.GetFullPath(target))){UseShellExecute=false});if(process==null)throw new IOException("更新助手未启动");process.Dispose();
+   var process=Process.Start(BuildSilentStartInfo(launcher,package,target));if(process==null)throw new IOException("更新助手未启动");process.Dispose();
   }
-  internal static void FinishSilent(string package,string target){if(!SafePackagePath(package)||!ReleaseUpdater.Installed(target)){MessageBox.Show("安装包或安装目录不可信，已停止更新。","几格");return;}Application.Run(new SilentUpdateWindow(package,Path.GetFullPath(target)));}
+  internal static ProcessStartInfo BuildSilentStartInfo(string launcher,string package,string target){
+   return new ProcessStartInfo(launcher,"--finish-update-silent "+SilentUpdateEngine.Quote(Path.GetFullPath(package))+" "+SilentUpdateEngine.Quote(Path.GetFullPath(target))){UseShellExecute=false};
+  }
+  internal static bool ValidateHandoff(string package,string target,Func<string,bool> installed){
+   try{return SafePackagePath(package)&&installed(Path.GetFullPath(target));}catch(ArgumentException){return false;}catch(NotSupportedException){return false;}
+  }
+  internal static void FinishSilent(string package,string target){if(!ValidateHandoff(package,target,ReleaseUpdater.Installed)){MessageBox.Show("安装包或安装目录不可信，已停止更新。","几格");return;}Application.Run(new SilentUpdateWindow(package,Path.GetFullPath(target)));}
   internal static bool SafePackagePath(string path){
    try{string p=Path.GetFullPath(path);string root=Path.Combine(Path.GetTempPath(),"JiGe-Updates")+Path.DirectorySeparatorChar;
     return p.StartsWith(root,StringComparison.OrdinalIgnoreCase) && String.Equals(Path.GetDirectoryName(p),Path.GetDirectoryName(Application.ExecutablePath),StringComparison.OrdinalIgnoreCase);
