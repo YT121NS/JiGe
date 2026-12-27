@@ -81,7 +81,7 @@ namespace JiGe {
             if(closing || !device.Visible)return QuickDpiState.Empty("设备已断开");
             if(DpiCoordinator.SkipKnownUnsupportedF1(device))return QuickDpiState.Empty("本设备暂不支持读取 DPI");
             if(!quickDpiLoading && !quickDpiSwitching && quickDpiSnapshot!=null &&
-                (DateTime.UtcNow-quickDpiReadAt).TotalSeconds>45)InvalidateQuickDpi();
+                (!dpiSession.Active||(DateTime.UtcNow-quickDpiReadAt).TotalSeconds>45))InvalidateQuickDpi();
             if(quickDpiSnapshot==null && !quickDpiLoading && !quickDpiSwitching)await WarmQuickDpi();
             var wait=System.Diagnostics.Stopwatch.StartNew();
             while(!closing && (quickDpiLoading || quickDpiSwitching) && wait.ElapsedMilliseconds<8000)
@@ -115,7 +115,7 @@ namespace JiGe {
             if(context.Controller&&context.Cached)context.Level="未知";
             if(device.Kind=="mouse") {
                 if(DpiCoordinator.SkipKnownUnsupportedF1(device)) context.InitialDpi=QuickDpiState.Empty("本设备暂不支持读取 DPI");
-                else if(quickDpiSnapshot!=null&&!quickDpiLoading&&!quickDpiSwitching&&
+                else if(dpiSession.Active&&quickDpiSnapshot!=null&&!quickDpiLoading&&!quickDpiSwitching&&
                         (DateTime.UtcNow-quickDpiReadAt).TotalSeconds<=45)
                     context.InitialDpi=QuickDpiState.For(DpiCoordinator.ForCard(quickDpiTargets,device.Id,device.VidPid));
                 context.ReadDpi=()=>GetMiniDpi(device);
@@ -131,6 +131,17 @@ namespace JiGe {
                 tiles.Select(t=>t.Device).FirstOrDefault(d=>visible.Any(v=>v.Id==d.Id)) ?? visible.FirstOrDefault();
         }
         internal static bool IsModernMini(WidgetDevice device){return device!=null&&(device.Kind=="mouse"||device.Kind=="keyboard"||device.Kind=="audio"||WidgetDevice.IsControllerKind(device.Kind));}
+        async void BeginMouseDpi(WidgetDevice device) {
+#if JIGE_VISUAL_PREVIEW
+            if(VisualPreviewFlag)return;
+#endif
+            if(closing || ApplicationPaths.Smoke || device==null || !device.Visible ||
+               device.Kind!="mouse" || DpiCoordinator.SkipKnownUnsupportedF1(device) ||
+               quickDpiLoading || quickDpiSwitching)return;
+            if(quickDpiSnapshot!=null&&(!dpiSession.Active||(DateTime.UtcNow-quickDpiReadAt).TotalSeconds>45))
+                InvalidateQuickDpi();
+            await WarmQuickDpi();
+        }
         void CaptureMiniPress(MouseEventArgs e) {
             if(e.Button!=MouseButtons.Left || closing || gameActive || ui.WindowClickThrough){miniPress.Cancel();return;}
             var pointer=PointToScreen(e.Location);
@@ -157,7 +168,12 @@ namespace JiGe {
                 }
                 if(id==null&&ui.WidgetTheme==13){miniPress.Cancel();return;}if(id==null) {var fallback=DefaultMiniDevice();if(fallback!=null)id=fallback.Id;}
             }
-            if(!page&&id!=null){var pressed=OrderedTiles().FirstOrDefault(d=>d.Id==id);dedicated=IsModernMini(pressed);if(pressed!=null&&pressed.IsAudio)WarmAudioOnPress();}
+            if(!page&&id!=null){
+                var pressed=OrderedTiles().FirstOrDefault(d=>d.Id==id);
+                dedicated=IsModernMini(pressed);
+                if(pressed!=null && pressed.IsAudio)WarmAudioOnPress();
+                if(pressed!=null && pressed.Kind=="mouse" && quickCenter==null && !DedicatedPanelActive)BeginMouseDpi(pressed);
+            }
             miniPress.Begin(id,pointer,e.Clicks,page,dedicated);
         }
         MiniPressResult TakeMiniPress(MouseEventArgs e) {
@@ -192,6 +208,7 @@ namespace JiGe {
             if(source=="tray" && quickCenter==null && (now-lastQuickOutside).TotalMilliseconds<250 &&
                 Math.Abs(Cursor.Position.X-lastQuickOutsidePoint.X)<=4 && Math.Abs(Cursor.Position.Y-lastQuickOutsidePoint.Y)<=4)
                 return; // The tray click just dismissed the active panel.
+            if(source=="tray" && quickCenter==null && !DedicatedPanelActive)BeginMouseDpi(device);
             ShowQuickCenter(device,source=="tray",dedicated);
         }
         void CloseQuickCenter() {CancelPendingAudio();
@@ -1522,7 +1539,7 @@ namespace JiGe {
         }
         async Task CommitDpi(int index) {
             if(dpiBusy || context==null || context.ApplyDpi==null)return;
-            EnsureNativeContext();dpiBusy=true;dpiButtons.Enabled=false;dpiLabel.Text="正在切换 DPI…";
+            EnsureNativeContext();dpiBusy=true;dpiButtons.Enabled=false;
             QuickDpiState result;
             try {result=await context.ApplyDpi(index);}
             catch(InvalidOperationException){result=QuickDpiState.Empty("未确认切换");}

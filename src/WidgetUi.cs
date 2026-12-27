@@ -275,7 +275,7 @@ namespace JiGe {
             if(controlPanel!=null&&!controlPanel.IsDisposed)controlPanel.SetGameBackgroundPause(next && (!controlPanel.Visible || controlPanel.WindowState==FormWindowState.Minimized || (!controlPanel.ContainsFocus && GameModeDetector.WindowFullyCovers(WidgetInteraction.ForegroundWindow(),controlPanel.Bounds))));
             if(gameActive==next) {if(Visible)ApplyWidgetLayer();return;}
             gameActive=next;
-            if(gameActive) { CloseQuickCenter(); menu.Close(); tapMotion.Reset(); luxuryTilt.Reset(); visualHover.Close(); hovered=null; glassTracker.Reset(); ClearVisualProjection();tapScale=1; tapAngle=0; uiFrames.Stop(); glassWatch.Stop(); desktopGlass.Attach(Handle,false); dpiHoverTimer.Stop(); }
+            if(gameActive) { CloseQuickCenter(); menu.Close(); tapMotion.Reset(); luxuryTilt.Reset(); visualHover.Close(); hovered=null; glassTracker.Reset(); ClearVisualProjection();tapScale=1; tapAngle=0; uiFrames.Stop(); glassWatch.Stop(); desktopGlass.Attach(Handle,false);  }
             SyncPowerFrames();
             UpdateWidgetVisibility(); Render();
         }
@@ -310,7 +310,7 @@ namespace JiGe {
             // Settle from current telemetry once on return; do not recreate
             // thumbnails or animate a layout that cannot be seen.
             if(motion.IsRunning||animation.Enabled||(layoutPump!=null&&layoutPump.Active))gameLayoutPending=true;
-            motion.Stop();animation.Stop();if(layoutPump!=null)layoutPump.Stop();uiFrames.Stop();glassWatch.Stop();dpiHoverTimer.Stop();
+            motion.Stop();animation.Stop();if(layoutPump!=null)layoutPump.Stop();uiFrames.Stop();glassWatch.Stop();
             desktopGlass.Attach(Handle,false);
         }
         void PaintUiEffects() {
@@ -496,7 +496,7 @@ namespace JiGe {
             if(result.StartsWith(d.Name,StringComparison.Ordinal)) result=UiName(d)+result.Substring(d.Name.Length);
             if(!String.IsNullOrWhiteSpace(d.Transport)) result+="\n连接："+d.Transport;
             var target=DpiCoordinator.ForCard(quickDpiTargets,d.Id,d.VidPid);
-            if(target!=null && target.ActiveIndex>=0 && target.ActiveIndex<target.Stages.Length) result+="\n"+target.Stages[target.ActiveIndex]+" DPI";
+            if(dpiSession.Active && target!=null && target.ActiveIndex>=0 && target.ActiveIndex<target.Stages.Length) result+="\n"+target.Stages[target.ActiveIndex]+" DPI";
             return result;
         }
         void FillContextCard() {

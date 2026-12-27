@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -115,16 +115,26 @@ namespace JiGe {
  }
  static class RealModeSkin {
   sealed class Ref {internal Bitmap Surface;internal byte[] Pixels,Mask;}
-  static Dictionary<string,Ref> all=new Dictionary<string,Ref>();static Bitmap original;
+  static readonly Dictionary<string,Ref> all=new Dictionary<string,Ref>();
+  static readonly LinkedList<string> recent=new LinkedList<string>();
+
+  // The same layout can be shared by the live widget and previews. Bound inactive sizes.
+  static void Remember(string key,Ref value){
+   while(recent.Count>=6){
+    string oldest=recent.First.Value;recent.RemoveFirst();
+    all[oldest].Surface.Dispose();all.Remove(oldest);
+   }
+   all.Add(key,value);recent.AddLast(key);
+  }
   static Point[] Outline(Rectangle r,int s){return new[]{new Point(r.Left+s*2,r.Top),new Point(r.Right-s*2,r.Top),new Point(r.Right-s*2,r.Top+s),new Point(r.Right-s,r.Top+s),new Point(r.Right-s,r.Top+s*2),new Point(r.Right,r.Top+s*2),new Point(r.Right,r.Bottom-s*2),new Point(r.Right-s,r.Bottom-s*2),new Point(r.Right-s,r.Bottom-s),new Point(r.Right-s*2,r.Bottom-s),new Point(r.Right-s*2,r.Bottom),new Point(r.Left+s*2,r.Bottom),new Point(r.Left+s*2,r.Bottom-s),new Point(r.Left+s,r.Bottom-s),new Point(r.Left+s,r.Bottom-s*2),new Point(r.Left,r.Bottom-s*2),new Point(r.Left,r.Top+s*2),new Point(r.Left+s,r.Top+s*2),new Point(r.Left+s,r.Top+s),new Point(r.Left+s*2,r.Top+s)};}
   static byte[] Raster(Bitmap b){var data=b.LockBits(new Rectangle(0,0,b.Width,b.Height),ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);try{var a=new byte[b.Width*b.Height*4];for(int y=0;y<b.Height;y++)Marshal.Copy(IntPtr.Add(data.Scan0,y*data.Stride),a,y*b.Width*4,b.Width*4);return a;}finally{b.UnlockBits(data);}}
-  static Bitmap Frame(RealModeGeometry m){if(original==null){original=new Bitmap(348,144,PixelFormat.Format32bppArgb);using(var g=Graphics.FromImage(original)){g.Clear(Color.Transparent);g.CompositingMode=CompositingMode.SourceCopy;StarSkin.Asset(g,"main-frame",new Rectangle(0,0,348,144));}}var b=new Bitmap(m.W,m.H,PixelFormat.Format32bppArgb);using(var g=Graphics.FromImage(b)){g.Clear(Color.Transparent);g.CompositingMode=CompositingMode.SourceCopy;g.InterpolationMode=InterpolationMode.NearestNeighbor;g.PixelOffsetMode=PixelOffsetMode.Half;int[] sx={0,54,294,348},sy={0,18,126,144},dx={0,54,m.W-54,m.W},dy={m.Offset,m.Offset+18,m.H-18,m.H};for(int j=0;j<3;j++)for(int i=0;i<3;i++)g.DrawImage(original,new Rectangle(dx[i],dy[j],dx[i+1]-dx[i],dy[j+1]-dy[j]),sx[i],sy[j],sx[i+1]-sx[i],sy[j+1]-sy[j],GraphicsUnit.Pixel);}return b;}
-  static Ref Get(RealModeGeometry m){Ref f;if(all.TryGetValue(m.Key,out f))return f;var s=new Bitmap(m.W,m.H,PixelFormat.Format32bppArgb);using(var frame=Frame(m))using(var inner=new GraphicsPath()){inner.AddPolygon(Outline(new Rectangle(4,m.Offset+4,m.W-9,m.H-m.Offset-9),6));var rules=m.Rules();using(var g=Graphics.FromImage(s)){g.Clear(StarSkin.C(0x0f0928));g.SmoothingMode=SmoothingMode.None;var st=g.Save();g.SetClip(inner);StarSkin.Asset(g,"main-texture",new Rectangle(0,m.Offset,m.W,m.H-m.Offset));g.Restore(st);g.DrawImageUnscaled(frame,0,0);foreach(var r in rules){if(r.Width==2){StarSkin.F(g,StarSkin.C(0x9c63d4),r.X,r.Y,1,r.Height);StarSkin.F(g,StarSkin.C(0x4c2787),r.X+1,r.Y,1,r.Height);}else{StarSkin.F(g,StarSkin.C(0x9c63d4),r.X,r.Y,r.Width,1);StarSkin.F(g,StarSkin.C(0x4c2787),r.X,r.Y+1,r.Width,1);}}StarSkin.Asset(g,"cloud",new Rectangle(m.W-108,m.H-24,99,24));}
-    f=new Ref{Surface=s,Pixels=Raster(s),Mask=new byte[m.W*m.H]};var fp=Raster(frame);for(int y=0;y<m.H;y++)for(int x=0;x<m.W;x++){int i=y*m.W+x,j=i*4;bool cloud=(x>=m.W-108&&x<m.W-9&&y>=m.H-24&& (f.Pixels[j+2]>70||f.Pixels[j+1]>55));bool protect=fp[j+3]>0||cloud||rules.Any(r=>r.Contains(x,y));bool inside=inner.IsVisible(x+.5f,y+.5f);if(!protect&&inside)f.Mask[i]=1;else if(!protect&&!inside&&f.Pixels[j+2]==15&&f.Pixels[j+1]==9&&f.Pixels[j]==40)f.Mask[i]=2;}StarSkin.TrimStarCorners(f.Pixels,f.Mask,m.W,m.H,m.Offset);if(all.Count>48){foreach(var old in all.Values)old.Surface.Dispose();all.Clear();}all.Add(m.Key,f);return f;
-   }}
+  static Ref Get(RealModeGeometry m){Ref f;if(all.TryGetValue(m.Key,out f)){if(recent.Last.Value!=m.Key){recent.Remove(m.Key);recent.AddLast(m.Key);}return f;}var s=new Bitmap(m.W,m.H,PixelFormat.Format32bppArgb);var bounds=new Rectangle(0,m.Offset,m.W,m.H-m.Offset);var inner=Rectangle.Inflate(bounds,-3,-3);
+   var rules=m.Rules();using(var g=Graphics.FromImage(s)){g.Clear(StarSkin.C(0x0f0928));StarSkin.StarPanel(g,bounds,6);foreach(var r in rules){if(r.Width==2){StarSkin.F(g,StarSkin.C(0x9c63d4),r.X,r.Y,1,r.Height);StarSkin.F(g,StarSkin.C(0x4c2787),r.X+1,r.Y,1,r.Height);}else{StarSkin.F(g,StarSkin.C(0x9c63d4),r.X,r.Y,r.Width,1);StarSkin.F(g,StarSkin.C(0x4c2787),r.X,r.Y+1,r.Width,1);}}StarSkin.Asset(g,"cloud",new Rectangle(m.W-108,m.H-24,99,24));}
+    f=new Ref{Surface=s,Pixels=Raster(s),Mask=new byte[m.W*m.H]};for(int y=0;y<m.H;y++)for(int x=0;x<m.W;x++){int i=y*m.W+x,j=i*4;bool cloud=(x>=m.W-108&&x<m.W-9&&y>=m.H-24&& (f.Pixels[j+2]>70||f.Pixels[j+1]>55));bool protect=cloud||rules.Any(r=>r.Contains(x,y));bool inside=StarSkin.InsideStepPixel(inner,6,x,y);if(!protect&&inside)f.Mask[i]=1;else if(!protect&&!inside&&f.Pixels[j+2]==15&&f.Pixels[j+1]==9&&f.Pixels[j]==40)f.Mask[i]=2;}StarSkin.TrimStarCorners(f.Pixels,f.Mask,m.W,m.H,m.Offset);Remember(m.Key,f);return f;
+   }
   internal static Bitmap Surface(RealModeGeometry m){return Get(m).Surface;}
   internal static Bitmap Alpha(Bitmap raw,RealModeGeometry m){var f=Get(m);var a=Raster(raw);int bg=0,outside=0;for(int i=0;i<f.Mask.Length;i++){int j=i*4;bool same=Math.Abs(a[j]-f.Pixels[j])<=2&&Math.Abs(a[j+1]-f.Pixels[j+1])<=2&&Math.Abs(a[j+2]-f.Pixels[j+2])<=2;a[j+3]=same&&f.Mask[i]==1?(byte)216:same&&f.Mask[i]==2?(byte)0:(byte)255;if(a[j+3]==216)bg++;if(a[j+3]==0)outside++;}var b=new Bitmap(m.W,m.H,PixelFormat.Format32bppArgb);var d=b.LockBits(new Rectangle(0,0,m.W,m.H),ImageLockMode.WriteOnly,PixelFormat.Format32bppArgb);try{for(int y=0;y<m.H;y++)Marshal.Copy(a,y*m.W*4,IntPtr.Add(d.Scan0,y*d.Stride),m.W*4);}finally{b.UnlockBits(d);}return b;}
-  internal static void Release(){foreach(var f in all.Values)f.Surface.Dispose();all.Clear();if(original!=null)original.Dispose();}
+  internal static void Release(){foreach(var f in all.Values)f.Surface.Dispose();all.Clear();recent.Clear();}
  }
 
 }

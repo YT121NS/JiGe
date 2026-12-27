@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
@@ -51,6 +51,8 @@ namespace JiGe {
         }
         void RefreshContentScroll() {
             if(contentRail==null||contentRail.IsDisposed)return;
+            if(page==7&&themeCenterPage!=null&&themeCenterPage.Parent==list)
+                themeCenterPage.SyncGallery(ContentPosition(),list.ClientSize.Height);
             contentRail.BackColor=paper;
             contentRail.Invalidate();
         }

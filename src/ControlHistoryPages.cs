@@ -175,7 +175,7 @@ namespace JiGe {
     internal sealed partial class ControlPanelWindow {
         string historySelection="";
         int historyPeriod=7, versionClicks, historyLoadVersion;
-        DateTime versionFirstClick, historyLoadedAt;
+        DateTime versionFirstClick, historyLoadedAt, historyExpires=DateTime.MaxValue;
         bool historyLoading, historyFullTime;
         List<string[]> directory;
         List<UiBatterySample> historyCache;
@@ -208,7 +208,7 @@ namespace JiGe {
                 try {
                     if(!IsDisposed && IsHandleCreated) BeginInvoke(new Action(()=>{
                         if(generation!=historyLoadVersion || IsDisposed) return;
-                        bool changed=historyCache==null || historyCache.Count!=read.Count ||
+                        bool changed=now>historyExpires || historyCache==null || historyCache.Count!=read.Count ||
                             (read.Count>0 && (historyCache[0].TimeUtc!=read[0].TimeUtc ||
                              historyCache[historyCache.Count-1].TimeUtc!=read[read.Count-1].TimeUtc));
                         historyLoading=false; historyCache=read; historyLoadedAt=DateTime.UtcNow;
@@ -228,6 +228,7 @@ namespace JiGe {
             var now=DateTime.UtcNow;
             ReloadHistory(now);
             var samples=(testMode?HistoryTestSamples:historyCache)??new List<UiBatterySample>();
+            historyExpires=now.ToLocalTime().Date.AddDays(1).ToUniversalTime();
             var retained=samples.Where(s=>s.TimeUtc>=now.AddDays(-prefs.HistoryDays) && s.TimeUtc<=now.AddSeconds(5)).ToArray();
             var groups=retained.GroupBy(row=>row.DeviceKey).Select(g=>new {
                 Key=g.Key,Name=g.OrderByDescending(s=>s.TimeUtc).First().Name,Last=g.Max(s=>s.TimeUtc)
@@ -464,31 +465,37 @@ namespace JiGe {
             if(chosen>0 && retained.Any(s=>s.DeviceKey==historySelection)) {
                 var allSelected=retained.Where(s=>s.DeviceKey==historySelection).ToArray();
                 var stats=BatteryHistory.Summarize(allSelected,now);
+                var expires=allSelected.Max(r=>r.TimeUtc)+DischargeEstimate.FreshFor;
+                if(stats.EstimateHasRecentSample && expires<historyExpires)historyExpires=expires;
                 var selectedRange=BatteryHistory.Summarize(interval,now);
-                var summary=Card(offset,stats.EstimatedRemaining.HasValue?128:180);
-                CardText(summary,"设备统计","累计连接时长按所选时段统计，不代表实际使用时长。");
-                var roll=Label("",small); Place(summary,roll,18,68,480,22);
+                var summary=Card(offset,169);
+                CardText(summary,"设备统计","连接时长按所选时段统计。续航按近 7 天有效放电速度估算。");
+                var roll=Label("",small);Place(summary,roll,18,65,480,22);
                 string full=stats.LastFullUtc.HasValue?HistoryDuration(now-stats.LastFullUtc.Value):"未确认";
-                string estimate=stats.EstimatedRemaining.HasValue?HistoryDuration(stats.EstimatedRemaining.Value)+"（估算）":"正在收集数据";
-                Place(summary,Label("距上次充满："+full+"   |   续航："+estimate,small),18,94,480,23);
-                if(!stats.EstimatedRemaining.HasValue) {
-                    string reason=!stats.EstimateHasRecentSample?"等待新的电量记录":
-                        stats.EstimateCharging==true?"充电中，拔线后正常使用即可":
-                        stats.EstimateCharging==null?"暂未确认是否在充电":"正常使用设备并积累足够耗电记录后，即可估算续航。";
-                    var state=Label(reason,small,true);
-                    Place(summary,state,18,119,480,21);
-                    var help=Label("需累计记录至少 2 小时，消耗 8% 或更多电量，并有足够连续记录。",small,true);
-                    help.AutoEllipsis=false;
-                    Place(summary,help,18,142,480,30);
-                    Action fitHelp=()=>{help.Width=Math.Max(P(180),summary.Width-P(36));state.Width=help.Width;};
-                    summary.Resize+=delegate {fitHelp();}; fitHelp();
-                    tips.SetToolTip(help,"通常需要累计 2 小时未充电记录、12 段连续有效记录，以及至少 8% 电量消耗。");
+                var fullLine=Label("距上次充满："+full,small);Place(summary,fullLine,18,88,480,22);
+                string estimate=stats.EstimateReason;
+                if(stats.EstimatedRemaining.HasValue) {
+                    double hours=stats.EstimatedRemaining.Value.TotalHours;
+                    string range=hours<2
+                        ? Math.Max(0,(int)Math.Floor(60*stats.EstimateMinimum))+"–"+(int)Math.Ceiling(60*stats.EstimateMaximum)+" 分钟"
+                        : (int)Math.Floor(stats.EstimateMinimum)+"–"+(int)Math.Ceiling(stats.EstimateMaximum)+" 小时";
+                    estimate="约 "+range+"   ·   可信度"+stats.Confidence;
                 }
+                var state=Label("剩余续航估算   "+estimate,bold);
+                Place(summary,state,18,112,480,24);
+                var help=Label("有效放电 "+(stats.EstimateIntervals==0?"0 分钟":HistoryDuration(stats.EstimateObserved))+"   ·   下降 "+stats.EstimateDrop+" 个百分点   ·   "+stats.EstimateIntervals+" 段",small,true);
+                Place(summary,help,18,137,480,22);
+                Action fitLines=()=>{roll.Width=fullLine.Width=state.Width=help.Width=Math.Max(P(180),summary.Width-P(36));};
+                summary.Resize+=delegate{fitLines();};fitLines();
+                string explain="只统计相邻且未充电的有效读数，跳过断连、休眠和异常跳变。连接时长不代表实际使用时长。";
+                if(stats.EstimatedRemaining.HasValue)
+                    explain+="\n按当前耗电趋势约 "+stats.EstimatedRemaining.Value.TotalHours.ToString("0.0")+" 小时。范围供参考，随使用方式变化。";
+                tips.SetToolTip(state,explain);tips.SetToolTip(help,explain);
                 animateStats=delegate {
                     roll.Text="今日耗电："+stats.TodayUsed+"%   |   累计连接时长："+FormatTime(selectedRange.Online);
                 };
                 animateStats();
-                offset+=stats.EstimatedRemaining.HasValue?140:192;
+                offset+=181;
                 foreach(var charge in stats.Charges.Where(c=>c.StartedUtc>=start).Reverse().Take(5)) {
                     var card=Card(offset,77);
                     string finish=charge.EndedUtc.HasValue

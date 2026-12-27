@@ -8,7 +8,7 @@ using System.Threading;
 using System.Web.Script.Serialization;
 
 namespace JiGe {
-    internal sealed class BackendReader : IDisposable {
+    internal sealed partial class BackendReader : IDisposable {
         readonly JavaScriptSerializer json=new JavaScriptSerializer { MaxJsonLength=4000000 };
         readonly object gate=new object();
         Process process;
@@ -246,11 +246,17 @@ namespace JiGe {
                 if (!process.HasExited) {
                     process.StandardInput.WriteLine("{\"command\":\"exit\"}");
                     process.StandardInput.Flush();
-                    if (!process.WaitForExit(1200)) process.Kill();
+                    if (!process.WaitForExit(1200)){process.Kill();process.WaitForExit(700);}
                 }
-            } catch (InvalidOperationException) {} catch (IOException) {}
+            } catch (InvalidOperationException) {} catch (IOException) {
+                try {process.StandardInput.Close();} catch (IOException) {}
+            } catch (System.ComponentModel.Win32Exception) {}
             process.Dispose();
             process=null;
+        }
+        internal void StopOnWorker() {
+            disposed=true;
+            lock(gate) Stop();
         }
         public void Dispose() {
             disposed=true;

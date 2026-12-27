@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
@@ -84,9 +84,11 @@ namespace JiGe {
                 if (!process.HasExited) {
                     process.StandardInput.WriteLine("exit");
                     process.StandardInput.Flush();
-                    if (!process.WaitForExit(500)) process.Kill();
+                    if (!process.WaitForExit(500)){process.Kill();process.WaitForExit(700);}
                 }
-            } catch (InvalidOperationException) {} catch (IOException) {}
+            } catch (InvalidOperationException) {} catch (IOException) {
+                try {process.StandardInput.Close();} catch (IOException) {}
+            } catch (System.ComponentModel.Win32Exception) {}
             process.Dispose();
             process=null;
         }

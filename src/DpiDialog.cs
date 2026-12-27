@@ -10,7 +10,7 @@ using System.Windows.Forms;
 namespace JiGe {
     internal sealed class DpiMouse {
         internal string Id,Name,Token,Source,VidPid,Engine;
-        internal int Current;
+        internal int Current,SessionVersion,Topology;
         internal int[] Stages;
         internal int ActiveIndex;
         internal bool CanSet;
@@ -22,7 +22,9 @@ namespace JiGe {
             foreach(var row in BackendReader.Rows(snapshot,"devices")) {
                 if (BackendReader.Str(row,"kind")!="mouse") continue;
                 var dpi=ObjectField(row,"dpi");
-                int current;
+                int current,session,topology;
+                Int32.TryParse(BackendReader.Str(row,"dpiSessionVersion"),out session);
+                Int32.TryParse(BackendReader.Str(row,"dpiTopology"),out topology);
                 string engine=BackendReader.Str(row,"engine")=="BatteryHub"?"BatteryHub":"MyFinder";
                 string id=BackendReader.Str(row,"id");
                 if (id=="") continue;
@@ -49,12 +51,22 @@ namespace JiGe {
                 yield return new DpiMouse {
                     Id=id,Name=CompatibilityReport.Safe(BackendReader.Str(row,"name")),VidPid=BackendReader.VidPid(row),
                     Engine=engine,Token=token,Current=current,Stages=stages.ToArray(),ActiveIndex=active,
-                    Source=BackendReader.Str(dpi,"stageSource"),
+                    SessionVersion=session,Topology=topology,Source=BackendReader.Str(dpi,"stageSource"),
                     CanSet=BackendReader.Flag(dpi,"canSet") && BackendReader.Flag(row,"online") &&
                         Regex.IsMatch(id,engine=="BatteryHub"?@"\Abh-dpi-[a-f0-9]{8}\z":@"\Adevice-[a-f0-9]{24}\z") &&
                         Regex.IsMatch(token,@"\A[a-f0-9]{64}\z") && stages.Count>0
                 };
             }
+        }
+        internal static bool SameAfterIdle(DpiMouse expected,DpiMouse fresh,int index) {
+            // A BatteryHub handle is an incrementing, process-local slot. Its new slot
+            // is valid only for this route; the bridge repeats its physical checks.
+            if(expected==null||fresh==null||expected.Topology!=fresh.Topology||
+                expected.VidPid!=fresh.VidPid||expected.Name!=fresh.Name)return false;
+            if(expected.Engine!="BatteryHub")return SameSelection(expected,fresh,index);
+            var copy=(DpiMouse)expected.MemberwiseClone();
+            copy.Token=fresh.Token;
+            return SameSelection(copy,fresh,index);
         }
         internal static bool SameSelection(DpiMouse expected,DpiMouse fresh,int index) {
             return expected!=null && fresh!=null && expected.CanSet && fresh.CanSet &&

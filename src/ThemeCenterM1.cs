@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Drawing;
@@ -115,7 +115,7 @@ internal sealed partial class ThemeCenterM1Page : Panel {
         }
         items.Add(new Item{Id="star",Name="星旅像素",Group="个性化",Author="几格官方",Desc="像素星轨、能量环与火箭构成星际主题；支持鼠标、键盘、音频专属面板及贴边收展。",Version="1.0.0",Size="内置",Min="1.0.3",Renderer=13});
         if(!fixture){if(!owner.ReviewM1Fixture){var real=WidgetUiPreferences.Load();active=real.SkinKey;fallbackNotice=real.ThemeWarning;}var localStar=items.First(x=>x.Id=="star");localStar.Installed=true;localStar.Local=localStar.Version;}if(fixture)items.Add(new Item{Id="mint",Name="内部测试数据",Group="官方简约",Author="几格官方 · 测试样包",Desc="声明式配色与已有动效的更新演示，不包含可执行代码。",Version="1.1.0",Local="1.0.0",Size="约 280 KB（演示）",Min="1.0.3（计划）",Renderer=0,Installed=true});
-        if(!fixture){ReloadLocal();LoadLibrary();}
+        if(!fixture){ReloadLocal();LoadLibrary();WireThemeImport();}
         VisibleChanged+=delegate{if(Visible&&HasFeed&&page=="广场"&&shell!=null&&!layoutBusy)EnsureCatalog();};
         coverTimer.Tick+=delegate{LoadVisibleCover();};
         transfer.Tick+=delegate{AdvanceDownload();};preview.Tick+=delegate{AdvancePreview();};
@@ -153,21 +153,15 @@ internal sealed partial class ThemeCenterM1Page : Panel {
 #if M3_TEST
         if(TestSource!=null){ChangeLocal(()=>ThemeStore.Install(TestSource,(a,b)=>true));return;}
 #endif
-        using(var dialog=new OpenFileDialog{Title="导入本地主题包",Filter="几格主题包 (*.jigetheme;*.zip)|*.jigetheme;*.zip",RestoreDirectory=true,CheckFileExists=true}){
-            if(dialog.ShowDialog(FindForm())!=DialogResult.OK)return;
-            ChangeLocal(()=>ThemeStore.Install(dialog.FileName,delegate(LocalTheme d,LocalTheme previous){
-                string action=previous==null?"安装":"更新";
-                string info=d.Name+"   "+(previous==null?"":previous.Version+" → ")+d.Version+"\n作者  "+d.Author+"\n编号  "+d.Id;
-                info+=active==d.Id?"\n更新后会同步切换当前主题。":"\n安装后可以在「我的主题」中应用。";
-                return MessageBox.Show(FindForm(),info+"\n\n确认"+action+"？","几格 · "+action+"主题",MessageBoxButtons.OKCancel,MessageBoxIcon.Question)==DialogResult.OK;
-            }));
+        using(var dialog=new OpenFileDialog{Title="导入组件主题包",Filter="几格主题包 (*.jigetheme;*.zip)|*.jigetheme;*.zip",RestoreDirectory=true,CheckFileExists=true,Multiselect=false}){
+            if(dialog.ShowDialog(FindForm())==DialogResult.OK)ImportThemeFile(dialog.FileName);
         }
     }
     internal void SuspendPreview(){
         confirmUpdate=false;
         StopPreview();
         if(shell!=null){Controls.Remove(shell);shell.Dispose();shell=null;}
-        feedSlots.Clear();buttons.Clear();
+        nativeSlots.Clear();feedSlots.Clear();buttons.Clear();
         LeaveCatalog();
     }
     internal void RefreshFromOwner(){if(!fixture&&!designOwner.ReviewM1Fixture){var real=WidgetUiPreferences.Load();active=real.SkinKey;fallbackNotice=real.ThemeWarning;}Render();}
@@ -222,6 +216,26 @@ internal sealed partial class ThemeCenterM1Page : Panel {
     PictureBox Pic(Control host,Item i,int x,int y,int w,int h){
         var p=new PictureBox{SizeMode=PictureBoxSizeMode.Zoom,Image=Cover(i),BackColor=Color.Transparent,AccessibleName=i.Name+"预览"};Put(host,p,x,y,w,h);return p;
     }
+    readonly List<Tuple<Item,PictureBox>> nativeSlots=new List<Tuple<Item,PictureBox>>();
+    bool syncingCovers;
+    // Decode only on-screen rows and a small margin. Detach the image before disposing.
+    internal void SyncGallery(int top,int height){
+        if(layoutBusy||syncingCovers||height<=0||nativeSlots.Count==0||IsDisposed)return;
+        syncingCovers=true;
+        try{
+            int gap=U(54);
+            foreach(var slot in nativeSlots){
+                var item=slot.Item1;var pic=slot.Item2;if(pic.IsDisposed)continue;
+                int y=0;
+                for(Control p=pic;p!=null&&p!=this;p=p.Parent)y+=p.Top;
+                if(y+pic.Height>=top-gap && y<=top+height+gap){
+                    if(pic.Image==null)pic.Image=Cover(item);
+                }else if(item.Cover!=null){
+                    pic.Image=null;item.Cover.Dispose();item.Cover=null;
+                }
+            }
+        }finally{syncingCovers=false;}
+    }
     void StopPreview(){if(previewLaunch)RealStarArt.StopLaunchSound(this);
         preview.Stop();previewClock.Stop();previewCharge=previewEdge=previewGem=previewLaunch=false;
         if(previewBox!=null&&!previewBox.IsDisposed)previewBox.Image=null;
@@ -234,8 +248,9 @@ internal sealed partial class ThemeCenterM1Page : Panel {
     void Render(){
         if(IsDisposed||layoutBusy)return;layoutBusy=true;bool freeze=IsHandleCreated&&Visible;if(freeze)SendMessage(Handle,11,IntPtr.Zero,IntPtr.Zero);
         try{
-            StopPreview();SuspendLayout();feedSlots.Clear();feedLabel=pageLabel=null;buttons.Clear();if(shell!=null){Controls.Remove(shell);shell.Dispose();}
+            StopPreview();SuspendLayout();nativeSlots.Clear();feedSlots.Clear();feedLabel=pageLabel=null;buttons.Clear();if(shell!=null){Controls.Remove(shell);shell.Dispose();}
             if(page=="我的")ReleaseCovers();
+            else foreach(var old in items)if(old!=selected&&old.Cover!=null){old.Cover.Dispose();old.Cover=null;}
             Palette();BackColor=paper;layoutScale=Math.Max(.68f,Width/770f);
             shell=new Panel{BackColor=paper,Dock=DockStyle.None};Controls.Add(shell);
             header=new Panel{BackColor=paper};Put(shell,header,0,0,770,54);
@@ -243,13 +258,14 @@ internal sealed partial class ThemeCenterM1Page : Panel {
             B(header,"mine","我的主题",135,4,125,34,delegate{Switch("我的");},page=="我的"||(page=="详情"&&returnPage=="我的"));
             if(HasFeed&&page=="广场")FeedTools(header);
             if(HasFeed&&page=="详情"&&selected!=null&&selected.Remote!=null)L(header,selected.Downloading||selected.Failed?feedStatus:selected.Id==active?"当前已应用 · "+selected.Name:feedStatus,273,3,487,36,12,false,true);
-            else if(!HasFeed||page!="广场")L(header,fixture?(offline?"离线 · 已安装可用":"实测 · 模拟目录与本地状态"):fallbackNotice,272,3,488,36,12,false,true);
+            else if(!HasFeed||page!="广场")L(header,fixture?(offline?"离线 · 已安装可用":"实测 · 模拟目录与本地状态"):
+                page=="我的" && toast.Length>0 ? toast : fallbackNotice,272,3,488,36,12,false,true);
             scroll=new Panel{BackColor=paper};Put(shell,scroll,0,54,770,1);
             if(page=="详情"&&selected!=null)Detail();else Gallery();
             int contentH=scroll.Controls.Cast<Control>().Select(c=>c.Bottom).DefaultIfEmpty(U(100)).Max()+U(12);
             scroll.Height=contentH;
             int y=scroll.Bottom+U(3);
-            noticeLabel=L(shell,toast.Length>0?toast:"",2,(int)Math.Round(y/layoutScale),766,28,12,false,true);
+            noticeLabel=L(shell,page=="我的"&&!fixture?"":toast,2,(int)Math.Round(y/layoutScale),766,28,12,false,true);
             if(fixture){int row=(int)Math.Round((noticeLabel.Bottom+U(2))/layoutScale);B(shell,"offline",offline?"恢复模拟网络":"模拟离线",2,row,118,28,delegate{offline=!offline;if(offline)FailDownloading();toast=offline?"已离线，已安装主题仍可用。":"模拟目录已恢复。";Render();});B(shell,"failure",failNext?"取消预设失败":"下次下载失败",128,row,128,28,delegate{failNext=!failNext;Render();});B(shell,"dark",dark?"浅色":"深色",264,row,85,28,delegate{designOwner.ReviewM1Palette(!dark);});}
             int total=shell.Controls.Cast<Control>().Select(c=>c.Bottom).DefaultIfEmpty(contentH).Max()+U(8);
             shell.SetBounds(0,0,Width,total);Height=total;
@@ -259,7 +275,11 @@ internal sealed partial class ThemeCenterM1Page : Panel {
     }
     void Gallery(){
         bool mine=page=="我的";
-        if(mine){L(scroll,"管理已安装的主题",2,2,460,29,19,true);L(scroll,"点「应用」直接切换主题，进入详情可收藏或卸载本地主题。",2,34,555,26,12,false,true);if(!fixture)B(scroll,"import-local","导入主题包",607,8,156,36,ImportLocal,true);}
+        if(mine){
+            L(scroll,"管理已安装的主题",2,2,460,29,19,true);
+            L(scroll,fixture?"点「应用」切换主题，进入详情可收藏或卸载本地主题。":"选择或拖入 .jigetheme 或 .zip 主题包，预览后再安装。",2,34,574,26,12,false,true);
+            if(!fixture)B(scroll,"import-local","导入组件主题包",594,8,169,36,ImportLocal,true);
+        }
         else{
             L(scroll,"全部主题",2,1,210,28,19,true);if(!fixture&&!HasFeed)L(scroll,"暂无可下载的新主题，内置主题可直接应用。",3,31,750,26,12,false,true);
             var searchField=Box(scroll,485,3,190,30); searchBox=new TextBox{Text=query,Font=F(15),BorderStyle=BorderStyle.None,BackColor=surface,ForeColor=ink};
@@ -283,7 +303,8 @@ internal sealed partial class ThemeCenterM1Page : Panel {
             RoundSurface box=Box(scroll,x,y,247,182);
             RoundSurface art=Box(box,10,10,227,79,(i.Renderer==2||i.Renderer==3)?Color.FromArgb(66,82,106):subtle);
             if(!mine&&i.Remote!=null){MakeFeedSlot(i,box,art);continue;}
-            var pp=Pic(art,i,10,4,207,71);pp.Click+=delegate{Open(i);};pp.Cursor=Cursors.Hand;
+            var pp=new PictureBox{SizeMode=PictureBoxSizeMode.Zoom,BackColor=Color.Transparent,AccessibleName=i.Name+"预览",Cursor=Cursors.Hand};
+            Put(art,pp,10,4,207,71);nativeSlots.Add(Tuple.Create(i,pp));pp.Click+=delegate{Open(i);};
             L(box,i.Name,12,95,216,29,17,true);
             var cardStatus=L(box,i.Id=="star"&&!fixture?"个性化 · 已内置":i.Status(active)+(i.BuiltIn?"":" · "+i.Size),12,124,222,21,12,false,true);
             if(i.Downloading)transferStatus=cardStatus;

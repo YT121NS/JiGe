@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -18,10 +18,8 @@ namespace JiGe {
         readonly WidgetSettings settings;
         readonly List<WidgetDevice> devices=new List<WidgetDevice>();
         readonly BackendReader backend=new BackendReader();
-        readonly BackendReader quickDpiBackend=new BackendReader();
-        readonly BackendReader dialogDpiBackend=new BackendReader();
+        readonly DpiSession dpiSession;
         int dpiOperationsWaiting;
-        readonly Timer dpiHoverTimer=new Timer { Interval=300 };
         readonly ToolStripMenuItem quickDpiItem=new ToolStripMenuItem("切换 DPI");
 
         WidgetDevice quickDpiCard;
@@ -32,8 +30,6 @@ namespace JiGe {
         int quickDpiGeneration;
         readonly BatteryHubReader batteryHub;
         readonly BatteryHubReader f1Reader;
-        readonly BatteryHubReader dpiBatteryHub;
-        readonly BatteryHubReader quickDpiBatteryHub;
         readonly F1Activity f1Activity=new F1Activity();
         bool f1Ready;
         string f1ReceiverId=Battery.F1;
@@ -122,9 +118,8 @@ namespace JiGe {
 #endif
                 batteryHub=new BatteryHubReader(batteryHubPath);
                 f1Reader=new BatteryHubReader(batteryHubPath);
-                dpiBatteryHub=new BatteryHubReader(batteryHubPath);
-                quickDpiBatteryHub=new BatteryHubReader(batteryHubPath);
             }
+            dpiSession=new DpiSession(batteryHub==null?null:batteryHubPath);
             batteryHubWatch.Tick+=delegate {
                 if (!closing && !updating && dpiOperationsWaiting==0 && !topologyPending && !batteryHubRunning && batteryHubTracked.Count>0)
                     QueueBatteryHub(false);
@@ -163,13 +158,12 @@ namespace JiGe {
             Add("添加设备",delegate { Process.Start(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"几格电量探测.exe"),"--add-device"); });
 
             menu.Opening+=delegate {
-                if(quickDpiSnapshot!=null && (DateTime.UtcNow-quickDpiReadAt).TotalSeconds>45) InvalidateQuickDpi();
+                if(quickDpiSnapshot!=null && (!dpiSession.Active || (DateTime.UtcNow-quickDpiReadAt).TotalSeconds>45)) InvalidateQuickDpi();
                 quickDpiCard=menu.SourceControl==this ? DpiCardAt(PointToClient(Cursor.Position)) : null;
                 quickDpiItem.Visible=quickDpiCard!=null;
 
                 if(quickDpiCard!=null) {
                     FillQuickDpiMenu();
-                    if(quickDpiSnapshot==null && !DpiCoordinator.SkipKnownUnsupportedF1(quickDpiCard)) dpiHoverTimer.Start();
                 }
                 refreshItem.Enabled=!updating;
                 visibilityItem.Text=userHidden?"恢复自动显示":Visible?"隐藏组件":"暂停自动显示";
@@ -180,6 +174,7 @@ namespace JiGe {
                 else menu.RenderMode=ToolStripRenderMode.System;
                 CheckOptions(scaleItem,ui.Scale);
                 CheckOptions(opacityItem,ui.Opacity);
+                if(quickDpiCard!=null)BeginMouseDpi(quickDpiCard);
             };
             ContextMenuStrip=menu;
 #if JIGE_VISUAL_PREVIEW
@@ -198,7 +193,6 @@ namespace JiGe {
             refresh.Tick+=delegate { refresh.Stop(); Poll(); };
             cableWatch.Tick+=delegate { CheckF1Timeout(); CheckCablePresence(); };
             animation.Tick+=delegate { Animate(); }; layoutPump=new DockFramePump(this,Animate);
-            dpiHoverTimer.Tick+=async delegate { dpiHoverTimer.Stop(); await WarmQuickDpi(); };
             MouseMove+=Hover;
             MouseEnter+=delegate {OpenDock();};
             MouseLeave+=delegate {
@@ -417,8 +411,6 @@ namespace JiGe {
             if (hovered==next) return;
             hovered=next;
             UpdateHoverTarget(next);
-            dpiHoverTimer.Stop();
-            if(device!=null && device.Kind=="mouse" && quickDpiSnapshot==null && !DpiCoordinator.SkipKnownUnsupportedF1(device)) dpiHoverTimer.Start();
             Render();
         }
 
@@ -466,7 +458,7 @@ namespace JiGe {
             int generation=quickDpiGeneration;
             quickDpiLoading=true;
             try {
-                var result=await RunDpiOperation(()=>ReadDpiAcrossEngines(quickDpiBackend.Poll(false,true),quickDpiBatteryHub));
+                var result=await RunDpiOperation(dpiSession.Read);
                 if(generation==quickDpiGeneration && !closing) {
                     quickDpiReadAt=DateTime.UtcNow;
                     quickDpiSnapshot=result;
@@ -495,13 +487,7 @@ namespace JiGe {
             int generation=quickDpiGeneration;
             var elapsed=Stopwatch.StartNew();
             try {
-                var reply=await RunDpiOperation(()=>{
-                    if(mouse.Engine!="BatteryHub") return quickDpiBackend.SetDpiStage(mouse,index,true);
-                    var scan=WindowsProbe.Scan();
-                    if(quickDpiBatteryHub==null || scan.Skipped!=0 || scan.Get(mouse.VidPid).UsbCount!=1)
-                        throw new InvalidOperationException("设备连接已变化");
-                    return quickDpiBatteryHub.SetDpiStage(mouse,index);
-                });
+                var reply=await RunDpiOperation(()=>dpiSession.Set(mouse,index));
                 if(closing) return false;
                 var result=DpiMouse.ObjectField(reply,"dpiResult");
                 if (result==null || !BackendReader.Flag(result,"success") || BackendReader.Flag(result,"outcomeUnknown") ||
@@ -510,6 +496,7 @@ namespace JiGe {
                 // Update only the confirmed target; do not poll every mouse after writing.
                 if(mouse.Engine=="BatteryHub") InvalidateQuickDpi(); // Its write consumes every cached token.
                 else if(generation==quickDpiGeneration) {
+                    quickDpiReadAt=DateTime.UtcNow;
                     mouse.Current=mouse.Stages[index];
                     mouse.ActiveIndex=index;
                     var refreshed=DpiMouse.FromSnapshot(reply).FirstOrDefault(x=>x.Engine==mouse.Engine && x.Id==mouse.Id && x.CanSet);
@@ -541,42 +528,14 @@ namespace JiGe {
             }
             openDpiId=deviceId;
             dpiDialog=new DpiDialog(
-                ()=>RunDpiOperation(()=>ReadDpiAcrossEngines(dialogDpiBackend.Poll(false,true))),
+                ()=>RunDpiOperation(dpiSession.Read),
                 async (mouse,index)=>{
                     InvalidateQuickDpi();
-                    return await RunDpiOperation(()=>SetDpiAcrossEngines(mouse,index));
+                    return await RunDpiOperation(()=>dpiSession.Set(mouse,index));
                 },
-                ids=>RunDpiOperation(()=>ReadFallbackDpi(ids)),
+                ids=>RunDpiOperation(()=>dpiSession.ReadFallback(ids)),
                 selected==null?(Func<DpiMouse[],DpiMouse>)null:targets=>DpiCoordinator.ForCard(targets,selected.Id,selected.VidPid));
             dpiDialog.Show();
-        }
-        Dictionary<string,object> ReadDpiAcrossEngines(Dictionary<string,object> primary,BatteryHubReader suppliedDpiReader=null) {
-            var dpiReader=suppliedDpiReader??dpiBatteryHub;
-            var scan=WindowsProbe.Scan();
-            Dictionary<string,object> fallback=new Dictionary<string,object>();
-            bool failed=false;
-            if (dpiReader!=null) {
-                var candidates=DpiCoordinator.BatteryHubCandidates(primary,scan);
-                try { fallback=dpiReader.ReadDpi(candidates,12000); }
-                catch { failed=true; }
-            }
-            var merged=DpiCoordinator.Merge(primary,fallback,scan);
-            if(failed) merged["batteryHubDpiUnavailable"]=true;
-            return merged;
-        }
-        Dictionary<string,object> SetDpiAcrossEngines(DpiMouse mouse,int index) {
-            if(mouse.Engine!="BatteryHub") return dialogDpiBackend.SetDpiStage(mouse,index,true);
-            var scan=WindowsProbe.Scan();
-            if(dpiBatteryHub==null || scan.Skipped!=0 || scan.Get(mouse.VidPid).UsbCount!=1)
-                throw new InvalidOperationException("设备身份已变化，请重新读取 DPI。");
-            // The bridge performs its own fresh identity and stage checks before writing.
-            return dpiBatteryHub.SetDpiStage(mouse,index);
-        }
-        Dictionary<string,object> ReadFallbackDpi(string[] ids) {
-            var scan=WindowsProbe.Scan();
-            if(dpiBatteryHub==null || scan.Skipped!=0)
-                throw new InvalidOperationException("设备连接已变化，请重新读取。");
-            return dpiBatteryHub.ReadDpi(ids.Where(id=>scan.Get(id).UsbCount==1),12000);
         }
         async Task<T> RunDpiOperation<T>(Func<T> action) {
             var wait=Stopwatch.StartNew();
@@ -589,7 +548,7 @@ namespace JiGe {
             } finally { dpiOperationsWaiting--; }
             try {
                 if (notificationReader!=null) notificationReader.Pause();
-                return await Task.Run(action);
+                return await Task.Run(()=>dpiSession.Run(action));
             } finally {
                 updating=false;
                 if (!closing && !IsDisposed) {
@@ -772,6 +731,7 @@ namespace JiGe {
             return String.Join("\r\n",lines);
         }
         void OnTopologyChanged() {
+            dpiSession.TopologyChanged();
             InvalidateQuickDpi();
             if (closing) return;
             batteryHubGeneration++;
@@ -1487,13 +1447,9 @@ return WidgetArt.Render(width,height,Zoom,ui.Opacity,leaving.Concat(tiles),empty
                 if (hidNotifications!=null) hidNotifications.Dispose();
                 if (notificationReader!=null) notificationReader.Dispose();
                 backend.Dispose();
-                dpiHoverTimer.Dispose();
-                ThreadPool.QueueUserWorkItem(delegate { quickDpiBackend.Dispose(); });
-                ThreadPool.QueueUserWorkItem(delegate { dialogDpiBackend.Dispose(); });
-                if(quickDpiBatteryHub!=null) ThreadPool.QueueUserWorkItem(delegate { quickDpiBatteryHub.Dispose(); });
+                dpiSession.Dispose();
                 if (batteryHub!=null) ThreadPool.QueueUserWorkItem(delegate { batteryHub.Dispose(); });
                 if (f1Reader!=null) ThreadPool.QueueUserWorkItem(delegate { f1Reader.Dispose(); });
-                if (dpiBatteryHub!=null) ThreadPool.QueueUserWorkItem(delegate { dpiBatteryHub.Dispose(); });
                 batteryHubWatch.Dispose();
                 if (report!=null && !report.IsDisposed) report.Close();
                 if (dpiDialog!=null && !dpiDialog.IsDisposed) dpiDialog.Close();

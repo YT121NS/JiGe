@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -14,7 +14,13 @@ namespace JiGe {
   static readonly System.Collections.Generic.Dictionary<string,Bitmap> cache=new System.Collections.Generic.Dictionary<string,Bitmap>();static readonly System.Collections.Generic.Dictionary<string,Bitmap> art=new System.Collections.Generic.Dictionary<string,Bitmap>();
   internal static Color C(int n){return ThemeCatalog.C(n);}
   internal static void F(Graphics g,Color c,int x,int y,int w,int h){if(w<=0||h<=0)return;using(var b=new SolidBrush(c))g.FillRectangle(b,x,y,w,h);}
-  internal static void T(Graphics g,string s,Color c,Rectangle r,float sz,bool bold=false,ContentAlignment a=ContentAlignment.MiddleLeft){var saved=g.Save();try{using(var transform=g.Transform){if(!transform.IsIdentity){var corners=new[]{new PointF(r.Left,r.Top),new PointF(r.Right,r.Bottom)};transform.TransformPoints(corners);float sy=(float)Math.Sqrt(transform.Elements[2]*transform.Elements[2]+transform.Elements[3]*transform.Elements[3]);sz*=Math.Max(.1f,sy);r=Rectangle.FromLTRB((int)Math.Round(corners[0].X),(int)Math.Round(corners[0].Y),(int)Math.Round(corners[1].X),(int)Math.Round(corners[1].Y));g.ResetTransform();}}using(var f=new Font("Microsoft YaHei UI",Math.Max(1,sz),bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel)){var flags=TextFormatFlags.NoPadding|TextFormatFlags.EndEllipsis|TextFormatFlags.VerticalCenter|TextFormatFlags.SingleLine|TextFormatFlags.PreserveGraphicsClipping;if(a==ContentAlignment.MiddleCenter)flags|=TextFormatFlags.HorizontalCenter;if(a==ContentAlignment.MiddleRight)flags|=TextFormatFlags.Right;TextRenderer.DrawText(g,s,f,r,c,flags);}}finally{g.Restore(saved);}}
+  internal static void T(Graphics g,string s,Color c,Rectangle r,float sz,bool bold=false,ContentAlignment a=ContentAlignment.MiddleLeft){var saved=g.Save();try{using(var transform=g.Transform){if(!transform.IsIdentity){var corners=new[]{new PointF(r.Left,r.Top),new PointF(r.Right,r.Bottom)};transform.TransformPoints(corners);float sy=(float)Math.Sqrt(transform.Elements[2]*transform.Elements[2]+transform.Elements[3]*transform.Elements[3]);sz*=Math.Max(.1f,sy);r=Rectangle.FromLTRB((int)Math.Round(corners[0].X),(int)Math.Round(corners[0].Y),(int)Math.Round(corners[1].X),(int)Math.Round(corners[1].Y));g.ResetTransform();}}using(var f=new Font("Microsoft YaHei UI",Math.Max(1,sz),bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel)){g.PixelOffsetMode=PixelOffsetMode.Default;
+   g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+   using(var ink=new SolidBrush(c))using(var fmt=(StringFormat)StringFormat.GenericTypographic.Clone()){
+    fmt.FormatFlags|=StringFormatFlags.NoWrap;fmt.Trimming=StringTrimming.EllipsisCharacter;
+    fmt.Alignment=a==ContentAlignment.MiddleCenter?StringAlignment.Center:a==ContentAlignment.MiddleRight?StringAlignment.Far:StringAlignment.Near;
+    fmt.LineAlignment=StringAlignment.Center;g.DrawString(s,f,ink,r,fmt);
+   }}}finally{g.Restore(saved);}}
   static Point[] Outline(Rectangle r,int s){return new[]{new Point(r.Left+s*2,r.Top),new Point(r.Right-s*2,r.Top),new Point(r.Right-s*2,r.Top+s),new Point(r.Right-s,r.Top+s),new Point(r.Right-s,r.Top+s*2),new Point(r.Right,r.Top+s*2),new Point(r.Right,r.Bottom-s*2),new Point(r.Right-s,r.Bottom-s*2),new Point(r.Right-s,r.Bottom-s),new Point(r.Right-s*2,r.Bottom-s),new Point(r.Right-s*2,r.Bottom),new Point(r.Left+s*2,r.Bottom),new Point(r.Left+s*2,r.Bottom-s),new Point(r.Left+s,r.Bottom-s),new Point(r.Left+s,r.Bottom-s*2),new Point(r.Left,r.Bottom-s*2),new Point(r.Left,r.Top+s*2),new Point(r.Left+s,r.Top+s*2),new Point(r.Left+s,r.Top+s),new Point(r.Left+s*2,r.Top+s)};}
   internal static void Box(Graphics g,Rectangle r,Color fill,Color edge,int pixel=3){g.SmoothingMode=SmoothingMode.None;var pts=Outline(r,pixel);using(var b=new SolidBrush(fill))g.FillPolygon(b,pts);using(var p=new Pen(edge,1))g.DrawPolygon(p,pts);}
   static void Layer(Graphics g,Rectangle r,int pixel,Color fill){using(var b=new SolidBrush(fill))g.FillPolygon(b,Outline(r,pixel));}
@@ -67,20 +73,37 @@ namespace JiGe {
   }
   internal static Bitmap Art(string name){Bitmap b;if(!art.TryGetValue(name,out b)){using(var source=new Bitmap(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"assets",name+".png")))b=new Bitmap(source);CleanStarMatte(name,b);art.Add(name,b);}return b;}
   internal static void Asset(Graphics g,string name,Rectangle r){if(r.Width<=0||r.Height<=0)return;var b=Art(name);var old=g.InterpolationMode;var po=g.PixelOffsetMode;g.InterpolationMode=InterpolationMode.NearestNeighbor;g.PixelOffsetMode=PixelOffsetMode.Half;g.DrawImage(b,r,0,0,b.Width,b.Height,GraphicsUnit.Pixel);g.InterpolationMode=old;g.PixelOffsetMode=po;}
-  internal static void AssetFit(Graphics g,string name,Rectangle r){var b=Art(name);float scale=Math.Min(r.Width/(float)b.Width,r.Height/(float)b.Height);int w=Math.Max(1,(int)Math.Round(scale*b.Width)),h=Math.Max(1,(int)Math.Round(scale*b.Height));Asset(g,name,new Rectangle(r.X+(r.Width-w)/2,r.Y+(r.Height-h)/2,w,h));}
+  static void MouseGlyph(Graphics g,Rectangle r){
+   var saved=g.Save();
+   try{
+    g.SmoothingMode=SmoothingMode.AntiAlias;
+    int x=r.X+r.Width/2,y=r.Y+r.Height/2;
+    using(var path=new GraphicsPath())using(var pen=new Pen(Color.White,3)){
+     path.AddArc(x-13,y-20,26,26,180,180);path.AddArc(x-13,y-6,26,26,0,180);path.CloseFigure();
+     g.DrawPath(pen,path);pen.StartCap=pen.EndCap=LineCap.Round;g.DrawLine(pen,x,y-12,x,y-5);
+    }
+   }finally{g.Restore(saved);}
+  }
+  internal static void AssetFit(Graphics g,string name,Rectangle r){if(name=="mini-mouse"){MouseGlyph(g,r);return;}var b=Art(name);float scale=Math.Min(r.Width/(float)b.Width,r.Height/(float)b.Height);int w=Math.Max(1,(int)Math.Round(scale*b.Width)),h=Math.Max(1,(int)Math.Round(scale*b.Height));Asset(g,name,new Rectangle(r.X+(r.Width-w)/2,r.Y+(r.Height-h)/2,w,h));}
   static int DividerY(int h){return h<140?44:51;}
   static int DividerTop(int h){return h<140?52:59;}
   static int DividerBottom(int h){return h-(h<140?15:18);}
   static bool DividerPixel(int w,int h,int x,int y){int hy=DividerY(h);if(x>=17&&x<w-19&&y>=hy&&y<=hy+1)return true;foreach(int v in new[]{108,185,260})if(x>=v&&x<=v+1&&y>=DividerTop(h)&&y<DividerBottom(h))return true;return false;}
   static void Dividers(Graphics g,int w,int h){Color ink=C(0x9c63d4),shade=C(0x4c2787);int hy=DividerY(h);F(g,shade,17,hy+1,w-36,1);F(g,ink,17,hy,w-36,1);foreach(int x in new[]{108,185,260}){F(g,shade,x+1,DividerTop(h),1,DividerBottom(h)-DividerTop(h));F(g,ink,x,DividerTop(h),1,DividerBottom(h)-DividerTop(h));}}
+  // Identical geometry for the visible rim and the transparency mask.
+  internal static void StarPanel(Graphics g,Rectangle r,int step,bool mini=false){
+   g.SmoothingMode=SmoothingMode.None;
+   Layer(g,r,step,C(0xe3bdff));
+   Layer(g,Rectangle.Inflate(r,-1,-1),step,C(0xab66fb));
+   Layer(g,Rectangle.Inflate(r,-3,-3),step,C(mini?0x190F32:0x251941));
+  }
   static Bitmap BuildFrame(Size size,bool mini){int w=size.Width,h=size.Height;var result=new Bitmap(w,h,PixelFormat.Format32bppArgb);
-   using(var g=Graphics.FromImage(result)){g.Clear(C(0x0f0928));g.SmoothingMode=SmoothingMode.None;int offset=mini?0:h<140?10:16;Rectangle frame=new Rectangle(0,offset,w,h-offset);int s=mini?4:6;
-    using(var path=new GraphicsPath()){path.AddPolygon(Outline(new Rectangle(frame.X+3,frame.Y+3,frame.Width-7,frame.Height-7),s));var state=g.Save();g.SetClip(path);Asset(g,mini?"mini-texture":"main-texture",frame);g.Restore(state);}
-    Asset(g,mini?"mini-frame":"main-frame",frame);
+   using(var g=Graphics.FromImage(result)){g.Clear(C(0x0f0928));int offset=mini?0:h<140?10:16;
+    StarPanel(g,new Rectangle(0,offset,w,h-offset),mini?5:6,mini);
     if(!mini){Dividers(g,w,h);Asset(g,"cloud",new Rectangle(w-108,h-24,99,24));}
    }return result;
   }
-  static Bitmap Surface(Size size,bool mini){string k=size.Width+"x"+size.Height+" "+mini;Bitmap img;if(!cache.TryGetValue(k,out img)){img=BuildFrame(size,mini);cache[k]=img;}return img;}
+  static Bitmap Surface(Size size,bool mini){string k=size.Width+"x"+size.Height+" "+mini;Bitmap img;if(!cache.TryGetValue(k,out img)){img=BuildFrame(size,mini);if(cache.Count>=6){var old=System.Linq.Enumerable.First(cache);cache.Remove(old.Key);old.Value.Dispose();}cache[k]=img;}return img;}
   internal static void Frame(Graphics g,Rectangle r,bool mini){var b=Surface(r.Size,mini);g.DrawImage(b,r,0,0,b.Width,b.Height,GraphicsUnit.Pixel);}
   internal static void Blit(Graphics g,Control child){var parent=child.Parent;if(parent==null){g.Clear(Bg);return;}var bounds=StarMiniScale.Bounds(child);g.DrawImage(Surface(StarMiniScale.Size(parent),parent is StarMini || parent is V7Mini || parent is V74AudioPanel),new Rectangle(0,0,bounds.Width,bounds.Height),bounds,GraphicsUnit.Pixel);}
   internal sealed class AlphaStats {public int Background,Opaque,Outside;public Point BackgroundPoint,FramePoint,TextPoint;public bool HasBackground,HasFrame,HasText;}
@@ -89,9 +112,9 @@ namespace JiGe {
    int w=capture.Width,h=capture.Height,off=h<140?10:16;stats=new AlphaStats();
    var reference=Surface(capture.Size,false);var result=new Bitmap(w,h,PixelFormat.Format32bppArgb);
    var frame=new Rectangle(0,off,w,h-off);var cloud=new Rectangle(w-108,h-24,99,24);
-   using(var inner=new GraphicsPath()){inner.AddPolygon(Outline(new Rectangle(frame.X+4,frame.Y+4,frame.Width-9,frame.Height-9),6));
+   using(var inner=new GraphicsPath()){inner.AddPolygon(Outline(Rectangle.Inflate(frame,-3,-3),6));
     for(int y=0;y<h;y++)for(int x=0;x<w;x++){Color c=capture.GetPixel(x,y),b=reference.GetPixel(x,y);bool same=Math.Abs(c.R-b.R)<=2&&Math.Abs(c.G-b.G)<=2&&Math.Abs(c.B-b.B)<=2;
-     bool f=ImagePixel("main-frame",frame,x,y),cl=ImagePixel("cloud",cloud,x,y),divider=DividerPixel(w,h,x,y),inside=inner.IsVisible(x+.5f,y+.5f);
+     bool f=(InsideStepPixel(frame,6,x,y)&&!InsideStepPixel(Rectangle.Inflate(frame,-3,-3),6,x,y)),cl=ImagePixel("cloud",cloud,x,y),divider=DividerPixel(w,h,x,y),inside=inner.IsVisible(x+.5f,y+.5f);
      int a=255;if(same&&inside&&!f&&!cl&&!divider){a=216;stats.Background++;if(!stats.HasBackground&&x>45&&x<w-45&&y>57&&y<h-16){stats.HasBackground=true;stats.BackgroundPoint=new Point(x,y);}}
      else if(same&&!inside&&!f&&!cl&&!divider&&Math.Abs(c.R-15)<=2&&Math.Abs(c.G-9)<=2&&Math.Abs(c.B-40)<=2){a=0;stats.Outside++;}
      else {stats.Opaque++;if(f&&Math.Max(c.R,Math.Max(c.G,c.B))>170&&!stats.HasFrame){stats.HasFrame=true;stats.FramePoint=new Point(x,y);}if(!same&&x>115&&x<260&&y>65&&y<h-16&&c.R>220&&c.G>220&&c.B>220&&!stats.HasText){stats.HasText=true;stats.TextPoint=new Point(x,y);}}
@@ -123,7 +146,7 @@ namespace JiGe {
     if(!(x>=w-108&&mask[i]==0))mask[i]=2;
    }
   }
-  static AlphaFastSpec AlphaSpec(Size size){string key=size.Width+"x"+size.Height;AlphaFastSpec f;if(afCache.TryGetValue(key,out f))return f;int w=size.Width,h=size.Height,off=h<140?10:16;f=new AlphaFastSpec{W=w,H=h,Ref=Raster(Surface(size,false)),Mode=new byte[w*h]};var frame=new Rectangle(0,off,w,h-off);var cloud=new Rectangle(w-108,h-24,99,24);using(var inner=new GraphicsPath()){inner.AddPolygon(Outline(new Rectangle(frame.X+4,frame.Y+4,frame.Width-9,frame.Height-9),6));for(int y=0;y<h;y++)for(int x=0;x<w;x++){int i=y*w+x,j=i*4;bool protect=ImagePixel("main-frame",frame,x,y)||ImagePixel("cloud",cloud,x,y)||DividerPixel(w,h,x,y);bool inside=inner.IsVisible(x+.5f,y+.5f);if(!protect&&inside)f.Mode[i]=1;else if(!protect&&!inside&&Math.Abs(f.Ref[j+2]-15)<=2&&Math.Abs(f.Ref[j+1]-9)<=2&&Math.Abs(f.Ref[j]-40)<=2)f.Mode[i]=2;}}TrimStarCorners(f.Ref,f.Mode,w,h,off);afCache.Add(key,f);return f;}
+  static AlphaFastSpec AlphaSpec(Size size){string key=size.Width+"x"+size.Height;AlphaFastSpec f;if(afCache.TryGetValue(key,out f))return f;int w=size.Width,h=size.Height,off=h<140?10:16;f=new AlphaFastSpec{W=w,H=h,Ref=Raster(Surface(size,false)),Mode=new byte[w*h]};var frame=new Rectangle(0,off,w,h-off);var cloud=new Rectangle(w-108,h-24,99,24);using(var inner=new GraphicsPath()){inner.AddPolygon(Outline(Rectangle.Inflate(frame,-3,-3),6));for(int y=0;y<h;y++)for(int x=0;x<w;x++){int i=y*w+x,j=i*4;bool protect=(InsideStepPixel(frame,6,x,y)&&!InsideStepPixel(Rectangle.Inflate(frame,-3,-3),6,x,y))||ImagePixel("cloud",cloud,x,y)||DividerPixel(w,h,x,y);bool inside=inner.IsVisible(x+.5f,y+.5f);if(!protect&&inside)f.Mode[i]=1;else if(!protect&&!inside&&Math.Abs(f.Ref[j+2]-15)<=2&&Math.Abs(f.Ref[j+1]-9)<=2&&Math.Abs(f.Ref[j]-40)<=2)f.Mode[i]=2;}}TrimStarCorners(f.Ref,f.Mode,w,h,off);afCache.Add(key,f);return f;}
   internal static Bitmap AlphaPictureFast(Bitmap capture){var f=AlphaSpec(capture.Size);var z=Raster(capture);for(int i=0;i<f.Mode.Length;i++){int j=i*4;bool same=Math.Abs(z[j]-f.Ref[j])<=2&&Math.Abs(z[j+1]-f.Ref[j+1])<=2&&Math.Abs(z[j+2]-f.Ref[j+2])<=2;z[j+3]=same&&f.Mode[i]==1?(byte)216:same&&f.Mode[i]==2?(byte)0:(byte)255;}var b=new Bitmap(f.W,f.H,PixelFormat.Format32bppArgb);var d=b.LockBits(new Rectangle(0,0,f.W,f.H),ImageLockMode.WriteOnly,PixelFormat.Format32bppArgb);try{for(int y=0;y<f.H;y++)Marshal.Copy(z,y*f.W*4,IntPtr.Add(d.Scan0,y*d.Stride),f.W*4);}finally{b.UnlockBits(d);}return b;}
   // Exact integer-pixel geometry of Outline(r,s), evaluated at (x+.5,y+.5).
   // No GDI hit-test call or per-pixel Bitmap.GetPixel in a cold mask build.
@@ -143,21 +166,9 @@ namespace JiGe {
     if(!miniAlphaCache.TryGetValue(key,out mask)){
       mask=new AlphaFastSpec{W=w,H=h,Ref=Raster(Surface(capture.Size,true)),Mode=new byte[w*h]};
       {
-       var stepRect=new Rectangle(4,4,w-9,h-9);var image=Art("mini-frame");byte[] raster=Raster(image);
-       for(int y=0;y<h;y++)for(int x=0;x<w;x++){int i=y*w+x,j=i*4;bool frame=ImagePixelRaster(raster,image.Width,image.Height,rect,x,y),inner=InsideStepPixel(stepRect,4,x,y);
-        if(!frame&&inner)mask.Mode[i]=1;else if(!frame&&!inner&&Math.Abs(mask.Ref[j+2]-15)<=2&&Math.Abs(mask.Ref[j+1]-9)<=2&&Math.Abs(mask.Ref[j]-40)<=2)mask.Mode[i]=2;}
-
-      }
-      // Clip the outer matte against the actual scaled pixel bevel, including step corners.
-      for(int y=0;y<h;y++)for(int edge=0;edge<2;edge++)for(int n=0;n<Math.Min(20,w/2);n++){
-        int i=y*w+(edge==0?n:w-1-n);
-        if(mask.Ref[4*i]>=142)break;
-        mask.Mode[i]=2;
-      }
-      for(int x=0;x<w;x++)for(int edge=0;edge<2;edge++)for(int n=0;n<Math.Min(20,h/2);n++){
-        int i=(edge==0?n:h-1-n)*w+x;
-        if(mask.Ref[4*i]>=142)break;
-        mask.Mode[i]=2;
+       var inner=Rectangle.Inflate(rect,-3,-3);
+       for(int y=0;y<h;y++)for(int x=0;x<w;x++)
+        mask.Mode[y*w+x]=(byte)(!InsideStepPixel(rect,5,x,y)?2:InsideStepPixel(inner,5,x,y)?1:0);
       }
       miniAlphaCache[key]=mask;
     }
@@ -226,6 +237,20 @@ namespace JiGe {
    new[]{"0111110","1100011","1100011","1100011","0111110","1100011","1100011","1100011","0111110"},
    new[]{"0111110","1100011","1100011","1100011","0111111","0000011","0000011","0000011","0111110"},
    new[]{"0110001","1010010","1010010","0110100","0001000","0010000","0100110","0101010","1000110"}};
+  // Mini battery digits use a narrow advance, with a smaller percent sign.
+  internal static void MiniLevel(Graphics g,int level,Rectangle bounds,Color ink){
+   string value=level.ToString(System.Globalization.CultureInfo.InvariantCulture);
+   int width=value.Length*26+21,x=bounds.X+(bounds.Width-width)/2;
+   int baseline=bounds.Y+(bounds.Height+36)/2;
+   foreach(char ch in value+"%"){
+    bool percent=ch=='%';
+    int height=percent?3:4;
+    var glyph=digits[percent?10:ch-'0'];
+    for(int row=0;row<9;row++)for(int col=0;col<7;col++)
+     if(glyph[row][col]=='1')F(g,ink,x+3*col,baseline-(9-row)*height,3,height);
+    x+=26;
+   }
+  }
   internal static void Digits(Graphics g,string s,Rectangle r,int scale,Color c){int unit=Math.Max(1,(int)Math.Round(scale*2f/3f));int gap=unit+1,w=s.Length*7*unit+(s.Length-1)*gap;
    int start=r.X+(r.Width-w)/2,y=r.Y+(r.Height-9*unit)/2;for(int i=0;i<s.Length;i++){int n=s[i]=='%'?10:s[i]-'0';if(n>=0&&n<digits.Length)Sprite(g,digits[n],start+i*(7*unit+gap),y,unit,new[]{c});}}
   internal static void Ring(Graphics g,int x,int y,int size){Asset(g,"ring",new Rectangle(x,y,size,size));}
@@ -264,7 +289,7 @@ namespace JiGe {
    }
    Color surface=active?StarSkin.C(0x33204f):StarSkin.C(0x1c1536),edge=active?StarSkin.C(0xe786df):StarSkin.C(0x675586);if(!Enabled){surface=StarSkin.C(0x1b152c);edge=StarSkin.C(0x423650);}StarSkin.Box(g,new Rectangle(2,2,Width-5,Height-5),surface,edge,3);StarSkin.F(g,active?StarSkin.C(0xd492dc):StarSkin.C(0x8a72a8),10,3,Width-20,1);if(active)StarSkin.F(g,StarSkin.Cyan,Width/2-9,Height-5,18,1);
    if(flash.Enabled||down||hot){float f=flash.Enabled?(float)(.11*Math.Max(0,1-flashClock.ElapsedMilliseconds/220.0)):down?.13f:.045f;using(var br=new SolidBrush(Color.FromArgb((int)(255*f),StarSkin.Pink)))g.FillRectangle(br,6,6,Width-12,Height-12);}
-   if(ActionIcon){if(Height<65){string icon=Text=="隐藏组件"?"action-hide":Text=="刷新电量"?"action-refresh":Text=="恢复鼠标"?"action-restore":"action-panel";StarSkin.AssetFit(g,icon,new Rectangle(Width/2-12,6,24,24));StarSkin.T(g,Text,StarSkin.Pale,new Rectangle(1,Height-22,Width-2,18),12,true,ContentAlignment.MiddleCenter);}else{StarSkin.ActionGlyph(g,Text,Width/2-15,9,StarSkin.Pale);StarSkin.T(g,Text,StarSkin.Pale,new Rectangle(1,Height-29,Width-2,23),13,true,ContentAlignment.MiddleCenter);}}
+   if(ActionIcon){if(Height<65){string icon=Text=="隐藏组件"?"action-hide":Text=="刷新电量"?"action-refresh":Text=="恢复鼠标"?"action-restore":"action-panel";StarSkin.AssetFit(g,icon,new Rectangle(Width/2-12,6,24,24));StarSkin.T(g,Text,StarSkin.Pale,new Rectangle(1,Height-23,Width-2,20),14,false,ContentAlignment.MiddleCenter);}else{StarSkin.ActionGlyph(g,Text,Width/2-15,9,StarSkin.Pale);StarSkin.T(g,Text,StarSkin.Pale,new Rectangle(1,Height-29,Width-2,23),14,false,ContentAlignment.MiddleCenter);}}
    else StarSkin.T(g,Text,Enabled?StarSkin.Pale:StarSkin.C(0x8c79a2),new Rectangle(0,1,Width,Height-2),16,true,ContentAlignment.MiddleCenter);if(!Enabled){using(var b=new SolidBrush(Color.FromArgb(90,StarSkin.Bg)))g.FillRectangle(b,2,2,Width-4,Height-4);}
 
   }}

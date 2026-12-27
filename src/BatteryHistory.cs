@@ -91,9 +91,9 @@ namespace JiGe {
         internal TimeSpan Online {get;set;}
         internal DateTime? LastFullUtc {get;set;}
         internal TimeSpan? EstimatedRemaining {get;set;}
-        internal const int EstimateMinimumIntervals=12;
-        internal const int EstimateMinimumDrop=8;
-        internal const int EstimateMinimumHours=2;
+        internal double EstimateRate, EstimateMinimum, EstimateMaximum;
+        internal int EstimateEvents, EstimateStep;
+        internal string Confidence="", EstimateReason="暂无有效电量记录";
         internal int EstimateIntervals {get;set;}
         internal int EstimateDrop {get;set;}
         internal TimeSpan EstimateObserved {get;set;}
@@ -105,7 +105,6 @@ namespace JiGe {
         const long MaxBytes=48L*1024*1024;
         const int MaxQueue=512;
         static readonly TimeSpan Gap=TimeSpan.FromMinutes(8);
-        static readonly TimeSpan Recent=TimeSpan.FromMinutes(12);
         static readonly Encoding Utf8=new UTF8Encoding(false);
         static readonly Regex SafeKey=new Regex(@"\A[0-9a-f]{24}\z",RegexOptions.CultureInvariant);
         static readonly BatteryHistory Local=new BatteryHistory(Path.Combine(ApplicationPaths.DataDirectory,"battery-history-v1.tsv"));
@@ -317,7 +316,7 @@ namespace JiGe {
             var stats=new BatteryHistoryStats();
             var startOfToday=nowUtc.ToLocalTime().Date.ToUniversalTime();
             DateTime? chargeStart=null;
-            int decline=0, contacts=0; double hours=0;
+            var estimate=new DischargeEstimate(nowUtc);
             string key=rows.Length==0?null:rows[0].DeviceKey;
             if(rows.Any(r=>r.DeviceKey!=key)) return stats;
             for(int i=0;i<rows.Length;i++) {
@@ -329,7 +328,7 @@ namespace JiGe {
                 bool continuous=elapsed>TimeSpan.Zero && elapsed<=Gap && !r.GapBefore;
                 if(!continuous) {
                     if(chargeStart.HasValue) stats.Charges.Add(new HistoryCharge(chargeStart.Value,null));
-                    chargeStart=null; decline=contacts=0; hours=0; continue;
+                    chargeStart=null;continue;
                 }
                 stats.Online+=elapsed;
                 if(p.Charging==false && r.Charging==true) chargeStart=r.TimeUtc;
@@ -337,24 +336,11 @@ namespace JiGe {
                     stats.Charges.Add(new HistoryCharge(chargeStart.Value,r.Charging==false?(DateTime?)r.TimeUtc:null));
                     chargeStart=null;
                 }
-                if(p.Charging!=false || r.Charging!=false) { decline=contacts=0; hours=0; continue; }
-                int drop=p.Percent-r.Percent;
-                if(drop>0 && p.TimeUtc>=startOfToday) stats.TodayUsed+=drop;
-                if(drop<0 || drop>10) { decline=contacts=0; hours=0; continue; }
-                if(p.TimeUtc>=nowUtc.AddDays(-7)) {
-                    hours+=elapsed.TotalHours; decline+=drop; contacts++;
-                }
+                if(p.Charging!=false || r.Charging!=false)continue;
+                estimate.Observe(rows,i);
             }
             if(chargeStart.HasValue) stats.Charges.Add(new HistoryCharge(chargeStart.Value,null));
-            stats.EstimateIntervals=contacts;
-            stats.EstimateDrop=decline;
-            stats.EstimateObserved=TimeSpan.FromHours(hours);
-            stats.EstimateHasRecentSample=rows.Length>0 && nowUtc-rows.Last().TimeUtc<=Recent;
-            stats.EstimateCharging=rows.Length==0?(bool?)null:rows.Last().Charging;
-            if(stats.EstimateHasRecentSample && stats.EstimateCharging==false &&
-                contacts>=BatteryHistoryStats.EstimateMinimumIntervals && hours>=BatteryHistoryStats.EstimateMinimumHours &&
-                decline>=BatteryHistoryStats.EstimateMinimumDrop)
-                stats.EstimatedRemaining=TimeSpan.FromHours(Math.Min(720,rows.Last().Percent*hours/decline));
+            if(rows.Length>0)estimate.Finish(stats,rows.Last(),startOfToday,rows.Length-1);
             return stats;
         }
         static string Csv(string value) {
