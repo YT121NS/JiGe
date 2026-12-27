@@ -4,7 +4,7 @@
   <p><strong>随时知道，还剩几格。</strong></p>
   <p>为 Windows 打造的桌面设备电量与状态管理工具</p>
   <p><strong>Windows 10 / 11 x64</strong> · 14 款内置主题 · 本机电量历史 · AGPL-3.0-only</p>
-  <p><a href="https://github.com/YT121NS/JiGe/releases">下载最新版</a> · <a href="https://github.com/YT121NS/JiGe/issues">设备适配与问题反馈</a> · <a href="#设备兼容与适配">兼容目录</a></p>
+  <p><a href="https://gitee.com/Yao1212124/JiGe/releases">国内下载</a> · <a href="https://github.com/YT121NS/JiGe/releases">GitHub 下载</a> · <a href="https://github.com/YT121NS/JiGe/issues">设备适配与问题反馈</a> · <a href="#设备兼容与适配">兼容目录</a></p>
 </div>
 
 几格将鼠标、键盘、手柄等外设的连接状态、电量读数及 Windows 音频快捷控制集中到桌面。无需反复打开各个驱动软件，就能快速了解设备状态，并把桌面组件设计成自己喜欢的样子。
@@ -13,7 +13,17 @@
 
 ![主题轮播：13 款原生主题](docs/media/themes-tour.gif)
 
-## [1.0.4 更新](https://github.com/YT121NS/JiGe/releases/tag/v1.0.4)
+## [1.0.5 更新](https://github.com/YT121NS/JiGe/releases/tag/v1.0.5)
+
+- 国内 Gitee 主源、GitHub 备用，默认智能选择。无法访问 GitHub 的旧用户请从 [Gitee 国内发行页](https://gitee.com/Yao1212124/JiGe/releases) 覆盖安装一次。
+- 启动桌面组件与首次打开控制面板直接原生弹出新版提醒，游戏模式延后、避免重复。
+- 以下为实际 1.0.5 隔离程序渲染；更新窗口使用本版真实说明与模拟升级场景，不执行正式安装。
+
+![国内及国际更新线路](docs/media/v1.0.5-update-route.png)
+
+![1.0.5 专属更新详情](docs/media/v1.0.5-update-popup.png)
+
+## 1.0.4 改进（合并至 1.0.5；原发行已撤下）
 
 ### 星旅像素组件优化
 
@@ -36,7 +46,7 @@
 
 1.0.3 新增主题中心、本地主题管理及星旅像素主题，完善横版/竖版/网格和贴边动画，优化 mini 面板、低电提醒与版本专属更新详情。安装后可从「关于几格」检查后续软件版本。**当前没有公开可下载的新主题，测试主题不属于正式版。** 详见 [更新记录](CHANGELOG.md) 和 [官方发行页](https://github.com/YT121NS/JiGe/releases)。
 
-1.0.4 对应源码及编译所需已验证运行载荷可从 1.0.4 Release 的 `JiGe-1.0.4-source.zip` 获取；Git 仓库保持源码审阅用途，不提交本地安装包、二进制缓存、测试配置或个人数据。
+1.0.5 对应源码及编译所需已验证运行载荷可从 1.0.5 Release 的 `JiGe-1.0.5-source.zip` 获取；Git 仓库保持源码审阅用途，不提交本地安装包、二进制缓存、测试配置或个人数据。
 
 ## 1.0.3 最终版原生界面与动效
 
@@ -196,7 +206,7 @@
 
 ## 安装与首次使用
 
-1. 在 [GitHub Releases](https://github.com/YT121NS/JiGe/releases) 下载 Windows x64 安装包 `JiGe-1.0.2-Setup-x64.exe`。
+1. 在 [Gitee 国内发行页](https://gitee.com/Yao1212124/JiGe/releases) 或 [GitHub Releases](https://github.com/YT121NS/JiGe/releases) 下载 Windows x64 安装包 `JiGe-1.0.5-Setup-x64.exe`。
 2. 安装前核对版本及发布页 SHA-256 校验值。如需更换安装目录，可在安装向导中选择。
 3. 正常退出其他旧版本，再运行安装包。安装完成后打开几格。
 4. 跟随七步新手指引，设置桌面显示、布局、主题和边缘收起。
@@ -210,19 +220,19 @@
 > PowerShell 校验：
 >
 > ```powershell
-> Get-FileHash .\JiGe-1.0.2-Setup-x64.exe -Algorithm SHA256
+> Get-FileHash .\JiGe-1.0.5-Setup-x64.exe -Algorithm SHA256
 > ```
 >
-> 当前 1.0.2 正式安装包 SHA-256（以最终 Releases 的校验值为准）：
-> `0C2A036A31D88D0EBC47CB1DEBBA536DD7FE50A59086E0459DF2D43B4A5F9A90`
+> 当前 1.0.5 正式安装包 SHA-256（以最终 Releases 的校验值为准）：
+> `20627A23904F266988034FBB3A6D6E5590D527F270107AF31A30B828917DD0BA`
 
 ## 软件更新
 
-正式桌面组件启动约 5 秒后检查一次 GitHub 最新稳定发行版，发现新版时给出托盘提示；游戏模式下延后至退出模式后提示。
+正式桌面组件启动约 5 秒后自动检查更新，发现新版时直接弹出几格原生更新窗口；首次打开控制面板也自动检查或显示已发现的新版。游戏模式下延后提示。
 
 也可主动打开「关于几格」→「检查更新」，选择「立即更新」或「稍后」。确认下载后，几格会核对下载文件的大小和 SHA-256；安装版需再次确认退出并打开安装向导，解压版只下载安装包。不会静默强制安装。
 
-1.0.2 使用 GitHub 官方最新版页面定位稳定发行，从该版本的 SHA256.txt 核对安装包名称与 SHA-256，并核对服务器提供的文件大小，不再依赖匿名 REST 查询额度。仍需要能够正常访问 GitHub 及其官方下载域名；若网站限流、网络不通或校验失败，请稍后重试或通过官方 Releases 手动更新。1.0.0 / 1.0.1 用户若内置更新失败，请先手动安装 1.0.2 一次。后续检查仍不会自动降级或强制安装。
+1.0.2 使用 GitHub 官方最新版页面定位稳定发行，从该版本的 SHA256.txt 核对安装包名称与 SHA-256，并核对服务器提供的文件大小，不再依赖匿名 REST 查询额度。从 1.0.5 开始默认使用国内 Gitee 主源与 GitHub 备用源，更新失败可从两边的官方发行页手动覆盖安装。旧版无法访问 GitHub 时，请从 Gitee 覆盖安装 1.0.5 一次。后续检查仍不会自动降级或强制安装。
 
 ## 反馈与贡献
 

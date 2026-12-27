@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -448,7 +448,7 @@ namespace JiGe {
                     prefs.Devices=newPrefs.Devices; Save(); ApplyTheme(); PaintPage();
                 }
             };
-            var offline=Card(1175,81); CardText(offline,"隐私","设备读取和历史存储都在本机。兼容报告仅在你选择导出时保存。");
+            var updateRoute=Card(1175,116); CardText(updateRoute,"软件更新线路","智能选择默认优先国内 Gitee，必要时自动尝试 GitHub。"); var routes=Choice(updateRoute,new[]{"智能选择（默认）","国内线路（Gitee）","国际线路（GitHub）"},(int)UpdateRouteSettings.Load(),i=>{if(UpdateRouteSettings.Save((UpdateRoute)i)){UpdateSource=null;message.Text="更新线路已保存";}else message.Text="更新线路保存失败";},18,73,200);routes.AccessibleName="软件更新线路"; var offline=Card(1303,81); CardText(offline,"隐私","设备读取和历史存储都在本机。兼容报告仅在你选择导出时保存。");
         }
     }
 }

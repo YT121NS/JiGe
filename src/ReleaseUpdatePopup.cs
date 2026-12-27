@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -26,7 +26,7 @@ namespace JiGe {
       primary=Btn("立即更新",22,287,241,34,true);later=Btn("稍后",275,287,103,34,false);
       details=Btn("官方发布页",286,83,92,24,false);
       L("滚动查看全部",143,85,132,20,11,false,muted);
-details.Click+=delegate{try{Process.Start(new ProcessStartInfo("https://github.com/YT121NS/JiGe/releases/tag/v"+release.Version){UseShellExecute=true});}catch{}};
+details.Click+=delegate{try{Process.Start(new ProcessStartInfo((release.Asset.Host=="gitee.com"?"https://gitee.com/"+GiteeReleaseTransport.Repository:"https://github.com/"+ReleaseUpdater.ReleaseRepository)+"/releases/tag/v"+release.Version){UseShellExecute=true});}catch{}};
       primary.Click+=async delegate{if(done){if(fixture){Close();return;}if(downloaded!=null){try{Process.Start(new ProcessStartInfo(Path.GetDirectoryName(downloaded)){UseShellExecute=true});}catch{}}return;}await RunUpdate();};
       later.Click+=delegate{if(busy){if(cancel!=null){cancel.Cancel();phase.Text="正在取消下载…";later.Enabled=false;}return;}Close();};
       FormClosing+=delegate(object sender,FormClosingEventArgs e){if(busy&&!handoff){if(cancel!=null)cancel.Cancel();e.Cancel=true;phase.Text="正在取消下载…";}};

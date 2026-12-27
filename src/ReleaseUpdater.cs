@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Net;
 using System.Text;
@@ -88,18 +88,18 @@ namespace JiGe {
   const long MaximumAsset=128L*1024*1024;
   readonly string repo; readonly IReleaseTransport transport; readonly Version current;
   internal bool Configured {get {return Regex.IsMatch(repo??"",@"^[A-Za-z0-9-]+/[A-Za-z0-9_.-]+$")&&!repo.EndsWith("/.")&&!repo.EndsWith("/..");}}
-  internal ReleaseUpdater():this(ApplicationPaths.Isolated?"":ReleaseRepository,Program.Version,new StaticReleaseTransport()){}
+  internal ReleaseUpdater():this(ApplicationPaths.Isolated?"":ReleaseRepository,Program.Version,new DualReleaseTransport(UpdateRouteSettings.Load())){}
   internal ReleaseUpdater(string repository,string version,IReleaseTransport transport){repo=repository;current=new Version(version);this.transport=transport;}
   static object Field(Dictionary<string,object> r,string name){object value;return r.TryGetValue(name,out value)?value:null;}
   internal UpdateRelease Check(){
-   if(!Configured)return null;
+   if(!Configured)return null;var dual=transport as DualReleaseTransport;if(dual!=null)return dual.Check(repo,current);
    var web=transport as IStaticReleaseTransport;
    if(web!=null){string latest=web.LatestTag(repo);var version=new Version(latest.Substring(1));if(version<=current)return null;return web.Describe(repo,latest,version);}
    var json=new JavaScriptSerializer{MaxJsonLength=1024*1024}.DeserializeObject(transport.Metadata(new Uri("https://api.github.com/repos/"+repo+"/releases/latest"))) as Dictionary<string,object>;
    if(json==null)throw new InvalidDataException("发行信息异常");
    if(!Object.Equals(Field(json,"draft"),false)||!Object.Equals(Field(json,"prerelease"),false))return null;
    string tag=Field(json,"tag_name") as string;
-   if(tag==null||!Regex.IsMatch(tag,@"^v?[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}$"))throw new InvalidDataException("版本号不合法");
+   if(tag==null||!Regex.IsMatch(tag,@"^v?[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}(\.[0-9]{1,8})?$"))throw new InvalidDataException("版本号不合法");
    var newVersion=new Version(tag.TrimStart('v')); if(newVersion<=current)return null;
    string name="JiGe-"+newVersion+"-Setup-x64.exe";
    string expected="https://github.com/"+repo+"/releases/download/"+tag+"/"+name;
@@ -115,6 +115,18 @@ namespace JiGe {
   }
   internal string Fetch(UpdateRelease release,string folder){return Fetch(release,folder,null,System.Threading.CancellationToken.None);}
   internal string Fetch(UpdateRelease release,string folder,IProgress<long> progress,System.Threading.CancellationToken token){
+   var file=FetchOneWithFallback(release,folder,progress,token);return file;
+  }
+  string FetchOneWithFallback(UpdateRelease release,string folder,IProgress<long> progress,System.Threading.CancellationToken token){
+   try{return FetchOne(release,folder,progress,token);}
+   catch(Exception ex){
+    if(ex is InvalidDataException||ex is OperationCanceledException||!(ex is WebException||ex is IOException))throw;
+    var dual=transport as DualReleaseTransport;if(dual==null)throw;token.ThrowIfCancellationRequested();
+    var alternate=dual.Alternate(release,repo);if(alternate==null)throw;
+    if(progress!=null)progress.Report(0);return FetchOne(alternate,folder,progress,token);
+   }
+  }
+  string FetchOne(UpdateRelease release,string folder,IProgress<long> progress,System.Threading.CancellationToken token){
    Directory.CreateDirectory(folder);var file=Path.Combine(folder,release.Name);var partial=file+".part";
    try {
     using(var output=new FileStream(partial,FileMode.CreateNew,FileAccess.Write,FileShare.None))using(var monitor=new UpdateProgressStream(output,progress,token)){token.ThrowIfCancellationRequested();transport.Download(release.Asset,monitor,release.Size);}token.ThrowIfCancellationRequested();

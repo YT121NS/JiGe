@@ -136,6 +136,8 @@ namespace JiGe {
             };
             Shown+=async delegate {
                 Arrange(); watcher.Start();
+                if(!testMode&&!ApplicationPaths.Smoke&&!ApplicationPaths.Isolated)
+                    UpdatePrompts.PanelOpened(this);
                 if(page==0) await RefreshOverviewAudio();
                 if(page==0) UpdateDevices(true);
                 else if(page==1) await UpdateOutputs(null,true);
@@ -190,7 +192,9 @@ namespace JiGe {
             c.SetBounds(P(x),P(y),Math.Max(1,P(w)),Math.Max(1,P(h)));
         }
         void Save() { if(!testMode) prefs.Save(); }
-        bool IsDark() {
+        internal static bool UpdateDark(){return ResolveDark(ControlPreferences.Load(),false);}
+        bool IsDark(){return ResolveDark(prefs,testMode);}
+        static bool ResolveDark(ControlPreferences prefs,bool testMode) {
             if(prefs.Theme==2) return true;
             if(prefs.Theme!=0 || testMode) return false;
             try { return Object.Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize","AppsUseLightTheme",1),0); }

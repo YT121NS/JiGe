@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Diagnostics;
 using System.Threading;
@@ -10,7 +10,7 @@ namespace JiGe {
     internal static string Quote(string path){if(path==null||path.IndexOf('"')>=0)throw new InvalidDataException("路径异常");return "\""+path+"\"";}
     internal static void CopyTree(string from,string to){var r=new DirectoryInfo(from);if(!r.Exists||(r.Attributes&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("安装目录不可信");Directory.CreateDirectory(to);long total=0;Copy(r,to,ref total);}
     static void Copy(DirectoryInfo from,string to,ref long total){if((new DirectoryInfo(to).Attributes&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("目标目录存在链接");foreach(var f in from.GetFiles()){if((f.Attributes&FileAttributes.ReparsePoint)!=0||(total+=f.Length)>1024L*1024*1024)throw new InvalidDataException("备份目录异常或过大");var dest=Path.Combine(to,f.Name);if(File.Exists(dest)&&(File.GetAttributes(dest)&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("目标文件存在链接");f.CopyTo(dest,true);}foreach(var d in from.GetDirectories()){if((d.Attributes&FileAttributes.ReparsePoint)!=0)throw new InvalidDataException("备份目录存在链接");var next=Path.Combine(to,d.Name);Directory.CreateDirectory(next);Copy(d,next,ref total);}}
-    internal static bool VersionMatches(string target,Version version){try{foreach(string n in new[]{"几格桌面组件.exe","几格电量探测.exe"}){var f=FileVersionInfo.GetVersionInfo(Path.Combine(target,n));if(new Version(f.FileVersion.Trim())!=new Version(version.Major,version.Minor,version.Build,0))return false;}return true;}catch{return false;}}
+    internal static bool VersionMatches(string target,Version version){try{foreach(string n in new[]{"几格桌面组件.exe","几格电量探测.exe"}){var f=FileVersionInfo.GetVersionInfo(Path.Combine(target,n));if(new Version(f.FileVersion.Trim())!=new Version(version.Major,version.Minor,version.Build,Math.Max(0,version.Revision)))return false;}return true;}catch{return false;}}
     internal static bool CheckHealth(string target,Version version){if(!VersionMatches(target,version))return false;try{using(var process=Process.Start(new ProcessStartInfo(Path.Combine(target,"几格电量探测.exe"),"--update-healthcheck "+version){UseShellExecute=false,CreateNoWindow=true,WorkingDirectory=target})){return process!=null&&process.WaitForExit(15000)&&process.ExitCode==0;}}catch{return false;}}
     internal static int HealthCheck(string version){try{if(version!=Program.Version)return 2;string d=AppDomain.CurrentDomain.BaseDirectory;if(!VersionMatches(d,new Version(version)))return 3;foreach(string f in new[]{"backend\\engine\\runtime\\python.exe","backend\\batteryhub\\jige-json.exe","assets\\几格.ico"})if(!File.Exists(Path.Combine(d,f)))return 4;return 0;}catch{return 5;}}
     internal static bool WithBackup(string target,string backup,Func<bool> install,Func<bool> health,IProgress<string> progress){

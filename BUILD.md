@@ -1,2 +1,2 @@
-﻿JiGe 1.0.4 / Windows x64
-Run Build-1.0.4.ps1 -Out <new output folder> with .NET Framework 4.x compiler. Production bundle is intentionally empty; do not pass -Mock. Build-Setup.ps1 -Payload <output> -Out <new installer directory> -InnoCompiler <signed Inno Setup 7.1.1 ISCC.exe>. See LICENSE and notices. Test directories and personal profiles are not distributed. The bundled backend includes its source and licenses.
+JiGe 1.0.5 / Windows x64
+Run Build-1.0.5.ps1 -Out <new output folder> with .NET Framework 4.x compiler. Production bundle is intentionally empty; do not pass -Mock. Build-Setup.ps1 -Payload <output> -Out <new installer directory> -InnoCompiler <signed Inno Setup 7.1.1 ISCC.exe>. See LICENSE and notices. Test directories and personal profiles are not distributed. The bundled backend includes its source and licenses.

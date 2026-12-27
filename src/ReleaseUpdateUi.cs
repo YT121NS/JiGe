@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Diagnostics;
 using System.Threading.Tasks;
@@ -13,8 +13,8 @@ namespace JiGe {
   bool updateBusy,manualUpdateFallback;
   string updateStatus;
   Button updateNow,updateLater,updateCheck;
-  Label updateState; ReleaseUpdatePopup releasePopup;
-  ReleaseUpdater Source {get {return UpdateSource??(UpdateSource=ApplicationPaths.Isolated?new ReleaseUpdater(ReleaseUpdater.ReleaseRepository,Program.Version,new StaticReleaseTransport()):new ReleaseUpdater());}}
+  Label updateState;
+  ReleaseUpdater Source {get {return UpdateSource??(UpdateSource=ApplicationPaths.Isolated?new ReleaseUpdater(ReleaseUpdater.ReleaseRepository,Program.Version,new DualReleaseTransport(UpdateRouteSettings.Load())):new ReleaseUpdater());}}
   internal bool GameDefersUpdate(){if(UpdateGame!=null)return UpdateGame(); var note=UiNotificationOptions.Load();return (manualGameState!=null&&manualGameState())||GameModeDetector.IsGameForeground(Handle,note.GameProcesses,true);}
   bool IsUpdateInstalled(){return UpdateInstalled!=null?UpdateInstalled():ReleaseUpdater.Installed(AppDomain.CurrentDomain.BaseDirectory);}
   void RefreshUpdateControls(){
@@ -36,54 +36,32 @@ namespace JiGe {
    card.Resize+=delegate{fit();};fit();
    updateCheck.Click+=async delegate{await CheckForUpdate();};
    updateLater.Click+=delegate{PendingUpdate=null;manualUpdateFallback=false;updateStatus="已稍后提醒，可手动检查更新";RefreshUpdateControls();};
-   updateNow.Click+=delegate{if(manualUpdateFallback){Launch("https://github.com/YT121NS/JiGe/releases",null);return;}ShowReleaseUpdate(PendingUpdate);};
+   updateNow.Click+=delegate{if(manualUpdateFallback){Launch(DualReleaseTransport.ReleasePage(UpdateRouteSettings.Load()),null);return;}ShowReleaseUpdate(PendingUpdate);};
    RefreshUpdateControls();
   }
   internal async Task CheckForUpdate(){
-   if(updateBusy)return;
+   if(updateBusy||UpdatePrompts.FocusExisting())return;
    if(!Source.Configured){updateStatus="未配置更新源，未联网";RefreshUpdateControls();return;}
    updateBusy=true;PendingUpdate=null;manualUpdateFallback=false;updateStatus="正在检查更新…";RefreshUpdateControls();
    try {PendingUpdate=await Task.Run(()=>Source.Check());updateStatus=PendingUpdate==null?"已是最新正式版本":"发现新版本 "+PendingUpdate.Version+(IsUpdateInstalled()?"":"（解压版：仅下载安装包）");}
    catch(ReleaseRateLimitException ex){manualUpdateFallback=true;updateStatus=ex.UserMessage;}
    catch(Exception){manualUpdateFallback=true;updateStatus="检查失败，请检查网络或稍后重试";}
    finally{updateBusy=false;RefreshUpdateControls();}
-   if(PendingUpdate!=null&&!GameDefersUpdate())ShowReleaseUpdate(PendingUpdate);
+   if(!IsDisposed&&PendingUpdate!=null&&!GameDefersUpdate())ShowReleaseUpdate(PendingUpdate);
   }
   internal void ShowReleaseUpdate(UpdateRelease release){
-   if(release==null||GameDefersUpdate())return;if(releasePopup!=null&&!releasePopup.IsDisposed){releasePopup.Activate();return;}
+   if(release==null||GameDefersUpdate())return;if(UpdatePrompts.FocusExisting())return;
    PendingUpdate=release;updateStatus="发现新版本 "+release.Version;RefreshUpdateControls();
-   releasePopup=new ReleaseUpdatePopup(release,Program.Version,Source,dark,InstallApproved!=null,IsUpdateInstalled,GameDefersUpdate,file=>{if(InstallApproved!=null){InstallApproved(file);return;}ReleaseUpdater.Verify(release,file);ReleaseUpdateLauncher.LaunchSilent(file,AppDomain.CurrentDomain.BaseDirectory);Application.Exit();});
-   releasePopup.FormClosed+=delegate{releasePopup=null;};UpdatePopupLook.CenterOn(releasePopup,this);releasePopup.Show(this);
+   var releasePopup=new ReleaseUpdatePopup(release,Program.Version,Source,dark,InstallApproved!=null,IsUpdateInstalled,GameDefersUpdate,file=>{if(InstallApproved!=null){InstallApproved(file);return;}ReleaseUpdater.Verify(release,file);ReleaseUpdateLauncher.LaunchSilent(file,AppDomain.CurrentDomain.BaseDirectory);Application.Exit();});
+   UpdatePrompts.Show(releasePopup,this);
   }
   internal Task DownloadApprovedUpdate(){ShowReleaseUpdate(PendingUpdate);return Task.FromResult(0);}
  }
  internal sealed partial class Widget {
-  Timer updateScheduler;
-  UpdateRelease startupRelease;
-  bool startupCheckComplete, startupCheckBusy;
   internal void BeginStartupUpdate(){
-   var source=new ReleaseUpdater();if(!source.Configured)return;
-   updateScheduler=new Timer{Interval=5000};
-   updateScheduler.Tick+=async delegate{
-    if(closing||IsDisposed){updateScheduler.Stop();updateScheduler.Dispose();return;}
-    if(!startupCheckComplete&&!startupCheckBusy){
-     startupCheckBusy=true;
-     try{startupRelease=await Task.Run(()=>source.Check());}catch(Exception){}
-     finally{startupCheckComplete=true;startupCheckBusy=false;}
-    }
-    if(!startupCheckComplete)return;
-    if(startupRelease==null){updateScheduler.Stop();return;}
-    if(forceGame||gameActive||GameModeDetector.IsGameForeground(Handle,notificationOptions.GameProcesses,true))return;
-    updateScheduler.Stop();var release=startupRelease;startupRelease=null;
-    tray.BalloonTipTitle="几格 · 发现新版本 "+release.Version;
-    tray.BalloonTipText="打开控制面板的「关于几格」检查并选择是否更新。";
-    tray.BalloonTipIcon=ToolTipIcon.Info;
-    tray.BalloonTipClicked+=delegate{OpenControlPanel();if(controlPanel!=null){controlPanel.Navigate(6);controlPanel.ShowReleaseUpdate(release);}};
-    tray.ShowBalloonTip(5000);
-   };
-   updateScheduler.Start();Disposed+=delegate{updateScheduler.Dispose();};
+   if(ApplicationPaths.Isolated||ApplicationPaths.Smoke)return;
+   UpdatePrompts.Start(this,()=>closing||forceGame||gameActive||
+     GameModeDetector.IsGameForeground(Handle,notificationOptions.GameProcesses,true));
   }
  }
 }
-
-

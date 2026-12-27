@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.IO;
 using System.Net;
 using System.Text;
@@ -20,7 +20,7 @@ namespace JiGe {
    string prefix="/"+repo+"/releases/tag/";
    if(!u.AbsolutePath.StartsWith(prefix,StringComparison.Ordinal))throw new InvalidDataException("更新版本来源不可信");
    string tag=u.AbsolutePath.Substring(prefix.Length);
-   if(!Regex.IsMatch(tag,@"^v[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}$")||tag!="v"+new Version(tag.Substring(1)).ToString())throw new InvalidDataException("版本号不合法");
+   if(!Regex.IsMatch(tag,@"^v[0-9]{1,8}\.[0-9]{1,8}\.[0-9]{1,8}(\.[0-9]{1,8})?$")||tag!="v"+new Version(tag.Substring(1)).ToString())throw new InvalidDataException("版本号不合法");
    return tag;
   }
   internal static bool AssetLocation(Uri canonical,Uri u){
