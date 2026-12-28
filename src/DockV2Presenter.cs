@@ -35,11 +35,11 @@ namespace JiGe {
             buffer=new Bitmap(cw,ch,cw*4,PixelFormat.Format32bppPArgb,pixels);
             Allocations++;return buffer;
         }
-        internal bool Present(IntPtr win,Rectangle frame,bool remember=false) {
+        internal bool Present(IntPtr win,Rectangle frame,bool remember=false,byte opacity=255) {
             if(dc==IntPtr.Zero)return false;
-            var loc=frame.Location;var size=frame.Size;var origin=Point.Empty;var blend=new Blend{Opacity=255,Format=1};
+            var loc=frame.Location;var size=frame.Size;var origin=Point.Empty;var blend=new Blend{Opacity=opacity,Format=1};
             bool ok=UpdateLayeredWindow(win,IntPtr.Zero,ref loc,ref size,dc,ref origin,0,ref blend,2);
-            if(ok&&remember&&buffer!=null)GlassSourceCapture.Remember(win,buffer,255,frame.Size);return ok;
+            if(ok&&remember&&buffer!=null)GlassSourceCapture.Remember(win,buffer,opacity,frame.Size);return ok;
         }
         public void Dispose() {
             if(buffer!=null){buffer.Dispose();buffer=null;}

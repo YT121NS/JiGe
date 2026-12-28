@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -82,7 +82,7 @@ namespace JiGe {
                 g.Clear(surface);
                 using(var clip=Round(new Rectangle(1,1,Math.Max(1,field.Width-3),Math.Max(1,field.Height-3)),P(14)))
                 using(var bg=new LinearGradientBrush(field,Color.FromArgb(230,244,237),Color.FromArgb(180,205,191),38))g.FillPath(bg,clip);
-                var layout=new WidgetUiLayout(settings.PageSize,settings.Layout,settings.Dense,settings.ShowPercent,settings.ItemGap,settings.WidgetTheme);
+                var layout=new WidgetUiLayout(settings.PageSize,settings.Layout,settings.Dense,settings.ShowPercent,settings.ItemGap,settings.LayoutTheme);
                 var sample=new System.Collections.Generic.List<WidgetDevice>();
                 for(int j=0;j<layout.Count;j++) {
                     var d=new WidgetDevice("design-preview-"+j,new[]{"Z 示例鼠标","A 示例键盘","B 示例耳机","Y 示例手柄"}[j%4]+" "+(j/4+1));d.Kind=new[]{"mouse","keyboard","headset","gamepad"}[j%4];
@@ -116,12 +116,14 @@ namespace JiGe {
                     var latest=testMode?WidgetUiPreferences.Load(DockPreferencesFixturePath):WidgetUiPreferences.Load();
                     
                     if(settings.LocalSkin==null&&latest.LocalSkin!=null&&settings.SkinToken!=previousSkin)changes["theme"]=settings.WidgetTheme;
+                    // A theme switch changes effective blur automatically; it is not a manual edit.
+                    if(changes.ContainsKey("theme"))changes.Remove("blur");
                     var next=new ControlAppearancePreset("preview","preview",false,changes).ApplyTo(latest);
                     bool saved=changes.Count==0 || (testMode?next.Save(DockPreferencesFixturePath):next.Save());
                     Result(saved);
                     if(saved){
                         // Theme changes persist only the settings changed in this panel, never stale opacity/scale from a prior snapshot.
-                        settings.Opacity=next.Opacity;settings.Scale=next.Scale;
+                        settings.Opacity=next.Opacity;settings.Scale=next.Scale;settings.CopyBlurOverridesFrom(next);settings.StarIconStyle=next.StarIconStyle;
                         if(opacityField!=null)opacityField.Value=settings.Opacity;
                         if(scaleField!=null)scaleField.Value=settings.Scale;
                         previousSkin=settings.SkinToken;previousAppearance=ControlAppearancePresets.Capture(settings);
@@ -137,17 +139,17 @@ namespace JiGe {
                 n=>{if(themeChanged!=null&&n<ThemeCatalog.Count)themeChanged(n);},120,42,137);
             Place(left,Label("排列",normal),8,83,110,32);
             var layoutModes=new[]{2,1,3};
-            var layoutChoice=Choice(left,new[]{"网格排列","横向排列","纵向排列"},Array.IndexOf(layoutModes,settings.Layout),
+            var layoutChoice=Choice(left,new[]{"网格排列","横向排列","纵向排列"},Array.IndexOf(layoutModes,settings.LayoutTheme==14?1:settings.Layout),
                 n=>{settings.Layout=layoutModes[n];save();},120,84,137);
-            layoutChoice.FieldName=layoutChoice.AccessibleName="排列方式";
+            layoutChoice.FieldName=layoutChoice.AccessibleName="排列方式";layoutChoice.Enabled=settings.LayoutTheme!=14;if(!layoutChoice.Enabled)tips.SetToolTip(layoutChoice,"Kitty 花园专属横向排列，其他主题原有设置不变。");
             Place(left,Label("显示设备",normal),8,125,110,32);
-            var countChoice=Choice(left,Enumerable.Range(1,settings.WidgetTheme==13?4:WidgetUiLayout.MaxPageDevices).Select(n=>n+" 台").ToArray(),Math.Min(settings.PageSize,settings.WidgetTheme==13?4:WidgetUiLayout.MaxPageDevices)-1,
+            var countChoice=Choice(left,Enumerable.Range(1,(settings.LayoutTheme==14||settings.WidgetTheme==13)?4:WidgetUiLayout.MaxPageDevices).Select(n=>n+" 台").ToArray(),Math.Min(settings.PageSize,(settings.LayoutTheme==14||settings.WidgetTheme==13)?4:WidgetUiLayout.MaxPageDevices)-1,
                 n=>{settings.PageSize=n+1;save();},120,126,137);
             countChoice.FieldName=countChoice.AccessibleName="显示设备数量";
             var countHelp=Label("根据已连接设备数量显示。",small,true);
             Place(left,countHelp,8,161,252,27);
             countHelp.AutoEllipsis=false;
-            Func<string> capText=()=>"桌面最多同时管理 12 台设备，每页最多显示 "+(settings.WidgetTheme==13?4:6)+" 台，超出自动分页。鼠标悬停组件，滚动滚轮即可换页。"; var capHelp=Label(capText(),normal,true);
+            Func<string> capText=()=>"桌面最多同时管理 12 台设备，每页最多显示 "+((settings.LayoutTheme==14||settings.WidgetTheme==13)?4:6)+" 台，超出自动分页。鼠标悬停组件，滚动滚轮即可换页。"; var capHelp=Label(capText(),normal,true);
             capHelp.AccessibleName="桌面设备上限与分页说明";capHelp.AutoEllipsis=false;
             Place(top,capHelp,22,350,540,52);
             const int sw=252;
@@ -177,8 +179,8 @@ namespace JiGe {
             Label denseHelp=null;
             syncDenseHelp=delegate {
                 if(denseHelp==null)return;
-                var regular=new WidgetUiLayout(4,settings.Layout,false,settings.ShowPercent,settings.ItemGap,settings.WidgetTheme);
-                var dense=new WidgetUiLayout(4,settings.Layout,true,settings.ShowPercent,settings.ItemGap,settings.WidgetTheme);
+                var regular=new WidgetUiLayout(4,settings.Layout,false,settings.ShowPercent,settings.ItemGap,settings.LayoutTheme);
+                var dense=new WidgetUiLayout(4,settings.Layout,true,settings.ShowPercent,settings.ItemGap,settings.LayoutTheme);
                 bool horizontal=dense.Pitch<regular.Pitch, vertical=dense.RowSpacing<regular.RowSpacing;
                 denseHelp.Text=horizontal&&vertical?"":
                     horizontal?"横向可收紧，纵向保留装饰。":
@@ -188,7 +190,7 @@ namespace JiGe {
             };
             themeChanged=n=>{
                 if(settings.LocalSkin!=null||settings.WidgetTheme!=n){settings.UseNative(n);if(n==13)settings.PageSize=Math.Min(4,settings.PageSize);settings.Accent=ThemeCatalog.Accent(n);save();}
-                theme.ReplaceChoices(ThemeCatalog.Names,settings.WidgetTheme);countChoice.ReplaceChoices(Enumerable.Range(1,settings.WidgetTheme==13?4:WidgetUiLayout.MaxPageDevices).Select(x=>x+" 台").ToArray(),Math.Min(settings.PageSize,settings.WidgetTheme==13?4:WidgetUiLayout.MaxPageDevices)-1);capHelp.Text=capText();
+                theme.ReplaceChoices(ThemeCatalog.Names,settings.WidgetTheme);layoutChoice.Enabled=true;layoutChoice.ReplaceChoices(new[]{"网格排列","横向排列","纵向排列"},Array.IndexOf(layoutModes,settings.Layout));countChoice.ReplaceChoices(Enumerable.Range(1,(settings.LayoutTheme==14||settings.WidgetTheme==13)?4:WidgetUiLayout.MaxPageDevices).Select(x=>x+" 台").ToArray(),Math.Min(settings.PageSize,(settings.LayoutTheme==14||settings.WidgetTheme==13)?4:WidgetUiLayout.MaxPageDevices)-1);capHelp.Text=capText();
                 gallery.Item2(); syncDenseHelp();
                 if(refreshAdvancedTheme!=null)refreshAdvancedTheme();
                 if(refreshDockTheme!=null)refreshDockTheme();
@@ -246,7 +248,7 @@ namespace JiGe {
 
         internal static WidgetUiPreferences RestoreDefaultAppearance(WidgetUiPreferences from) {
             var defaults=new ControlAppearancePreset("preview","preview",true,ControlAppearancePresets.Capture(new WidgetUiPreferences()));
-            var restored=defaults.ApplyTo(from);restored.ResetAllDockStyles();return restored;
+            var restored=defaults.ApplyTo(from);restored.ResetAllDockStyles();restored.ResetBlurOverrides();restored.StarIconStyle=-1;return restored;
         }
 
         void RenderNotifications() {

@@ -48,7 +48,7 @@ namespace JiGe{
   readonly DockFramePump framePump;
   readonly Stopwatch clock=new Stopwatch();
   readonly Action<int> snooze;
-  Bitmap backdrop; readonly int hold;
+  Bitmap backdrop,gardenCard; readonly int hold;
   readonly bool animate,dark;
   bool settled,disposing;int frames,intervals;long lastFrame,totalInterval,maxInterval,totalDraw,maxDraw;
   double Ms(long ticks){return ticks*1000.0/Stopwatch.Frequency;}
@@ -70,7 +70,8 @@ namespace JiGe{
    StartPosition=FormStartPosition.Manual;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;AutoScaleMode=AutoScaleMode.None;
    Bounds=layout.Frame;AccessibleName=notice.Sample.Name+" "+notice.Sample.Percent+"% 电量提醒";
    var size=new Size(Math.Max(1,(int)Math.Ceiling(layout.Frame.Width/layout.Scale)),Math.Max(1,(int)Math.Ceiling(layout.Frame.Height/layout.Scale)));
-   if(!game&&!SystemInformation.HighContrast&&(ThemeCatalog.Adaptive(this.context.Ui.WidgetTheme)||this.context.Ui.BlurStrength>0))
+   if(GardenLowBatterySkin.Applies(this.context.Ui))gardenCard=GardenLowBatterySkin.Card(this.context.Ui,this.context.Kind,notice.Sample.Name,notice.Sample.Percent,notice.Level);
+   if(gardenCard==null&&!game&&!SystemInformation.HighContrast&&(ThemeCatalog.Adaptive(this.context.Ui.WidgetTheme)||this.context.Ui.BlurStrength>0))
      backdrop=(capture??GlassSourceCapture.CaptureNoticeBackdrop)(layout.Frame,layout.Dock,size);
    dark=this.context.FallbackDark;
    if(backdrop!=null){
@@ -94,6 +95,13 @@ namespace JiGe{
   protected override void OnShown(EventArgs e){
    base.OnShown(e);clock.Start();TickFrame();if(!IsDisposed&&!settled)framePump.Start();
   }
+  internal void PaintFrame(Graphics g,float t){
+      g.CompositingMode=CompositingMode.SourceCopy;g.Clear(Color.Transparent);g.CompositingMode=CompositingMode.SourceOver;
+      g.SmoothingMode=SmoothingMode.AntiAlias;g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
+      g.ScaleTransform(layout.Scale,layout.Scale);
+      WidgetArt.DrawNoticeModeB(g,backdrop,layout.LogicalFinal,layout.LogicalDock,context.Selected,context.Id,t,context.Ui,dark,context.Kind,notice.Sample.Name,notice.Sample.Percent,notice.Level,gardenCard);
+      g.Flush(FlushIntention.Sync);
+  }
   void TickFrame(){
    if(disposing||IsDisposed)return;
    // If the desktop marker moves or is revealed during the short attachment,
@@ -105,11 +113,7 @@ namespace JiGe{
      long stamp=Stopwatch.GetTimestamp();if(lastFrame!=0){long delta=stamp-lastFrame;intervals++;totalInterval+=delta;maxInterval=Math.Max(maxInterval,delta);}lastFrame=stamp;
      var image=dib.Ensure(layout.Frame.Width,layout.Frame.Height);
      using(var g=Graphics.FromImage(image)){
-      g.CompositingMode=CompositingMode.SourceCopy;g.Clear(Color.Transparent);g.CompositingMode=CompositingMode.SourceOver;
-      g.SmoothingMode=SmoothingMode.AntiAlias;g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
-      g.ScaleTransform(layout.Scale,layout.Scale);
-      WidgetArt.DrawNoticeModeB(g,backdrop,layout.LogicalFinal,layout.LogicalDock,context.Selected,context.Id,t,context.Ui,dark,context.Kind,notice.Sample.Name,notice.Sample.Percent,notice.Level);
-      g.Flush(FlushIntention.Sync);
+      PaintFrame(g,t);
      }
      if(!dib.Present(Handle,layout.Frame)){Close();return;}frames++;long draw=Stopwatch.GetTimestamp()-stamp;totalDraw+=draw;maxDraw=Math.Max(maxDraw,draw);
     }catch(System.ComponentModel.Win32Exception){Close();return;}catch(ArgumentException){Close();return;}catch(System.Runtime.InteropServices.ExternalException){Close();return;}
@@ -118,7 +122,7 @@ namespace JiGe{
   }
   protected override void OnFormClosed(FormClosedEventArgs e){timer.Stop();framePump.Stop();base.OnFormClosed(e);}
   protected override void Dispose(bool disposing){
-   if(disposing&&!this.disposing){this.disposing=true;timer.Stop();timer.Dispose();framePump.Dispose();dib.Dispose();if(backdrop!=null){backdrop.Dispose();backdrop=null;}if(ContextMenuStrip!=null)ContextMenuStrip.Dispose();}
+   if(disposing&&!this.disposing){this.disposing=true;timer.Stop();timer.Dispose();framePump.Dispose();dib.Dispose();if(gardenCard!=null){gardenCard.Dispose();gardenCard=null;}if(backdrop!=null){backdrop.Dispose();backdrop=null;}if(ContextMenuStrip!=null)ContextMenuStrip.Dispose();}
    base.Dispose(disposing);
   }
  }

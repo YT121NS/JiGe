@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -173,7 +173,7 @@ namespace JiGe {
                 if(dockMotion.Running||dockMotion.Q>.001f){var fallback=OrderedTiles().FirstOrDefault(d=>d.Id==id);if(fallback!=null)ShowQuickCenter(fallback,false,true,true);return;}
                 var visible=OrderedTiles();int index=visible.FindIndex(d=>d.Id==id);
                 if(index<0)return;
-                int cap=WidgetUiLayout.PageCapacity(ui.PageSize,ui.Layout,ui.Dense,Zoom,UiWorkingArea().Size,ui.ShowPercent,ui.ItemGap,ui.WidgetTheme);
+                int cap=WidgetUiLayout.PageCapacity(ui.PageSize,ui.Layout,ui.Dense,Zoom,UiWorkingArea().Size,ui.ShowPercent,ui.ItemGap,ui.LayoutTheme);
                 if(index/cap!=uiPage){
                     requestedPageDirection=Math.Sign(index/cap-uiPage);uiPage=index/cap;ChangeLayout();
                     while(motion.IsRunning && wait.ElapsedMilliseconds<3100 && token==dedicatedDockSerial && !closing)
@@ -202,7 +202,7 @@ namespace JiGe {
             pane.ApplyDedicatedScale(panelScale);
             var all=tiles.ToArray();
             var original=DedicatedWidgetImage(all);
-            float cx=chosen.X*Zoom,cy=(chosen.Y+60)*Zoom,rad=36*Zoom*chosen.Size;
+            float cx=chosen.X*Zoom,cy=(chosen.Y+60)*Zoom,rad=(ui.LayoutTheme==14?28*GardenRuntime.GardenScale(width,ui.ShowPercent):36)*Zoom*chosen.Size;
             Bitmap shell=null,others=null,cut=null;
             if(DedicatedPanelHost.NeedsLayers(ui.WidgetTheme)){
                 // Keep the real layout ornaments in the transition shell: zero-alpha tiles are not painted, but reserve the identical decoration slots.
@@ -217,7 +217,7 @@ namespace JiGe {
                     g.DrawImage(selected,new Rectangle(Point.Empty,cut.Size),new Rectangle((int)cx-cropRadius,(int)cy-cropRadius,cut.Width,cut.Height),GraphicsUnit.Pixel);
             }
             dedicatedPanel=new DedicatedPanelHost(pane,context,entry,work,original,shell,others,cut,new PointF(entry.Left+cx,entry.Top+cy+(ui.WidgetTheme==13?32*Zoom:0)),rad,
-                MotionAllowed,EndDedicatedPanel,!candidateLiveCheck,ThemeCatalog.Foreground(ui,ThemeCatalog.Adaptive(ui.WidgetTheme)?desktopGlass.DeviceForeground(device.Id):desktopGlass.Foreground),Handle,Zoom,ThemeCatalog.CornerRadius(ui),ui.WidgetTheme);
+                MotionAllowed,EndDedicatedPanel,!candidateLiveCheck,ThemeCatalog.Foreground(ui,ThemeCatalog.Adaptive(ui.WidgetTheme)?desktopGlass.DeviceForeground(device.Id):desktopGlass.Foreground),Handle,Zoom,ThemeCatalog.CornerRadius(ui),ui.LayoutTheme);
             miniPress.Cancel();tapMotion.Reset();hovered=null;
             // Keep widget's ordinary Bounds/anchor and Window.Visible intact. Alpha zero removes its hit-test pixels.
             if(candidateLiveCheck){int frameNo=0;string name=device.Kind;string proof=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"实际程序回归");Directory.CreateDirectory(proof);dedicatedPanel.FramePresented+=delegate(Bitmap bitmap,Rectangle rect){int n=frameNo++;if(n%3!=0)return;using(var shot=(Bitmap)bitmap.Clone())shot.Save(Path.Combine(proof,"实际-"+name+"-转场-"+n.ToString("D3")+".png"),ImageFormat.Png);CaptureCandidateDesktop(rect,Path.Combine(proof,"桌面实机-"+name+"-转场-"+n.ToString("D3")+".png"));};} dedicatedPanel.Start();

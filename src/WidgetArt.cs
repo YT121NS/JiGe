@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -63,10 +63,10 @@ namespace JiGe {
         }
         internal static Bitmap Render(float width,float height,float scale,int opacity,IEnumerable<WidgetTile> tiles,
                 float emptyAlpha,string emptyTitle,string hovered,WidgetUiPreferences ui=null,int page=0,int pages=1,
-                string feedback=null,float clickScale=1,float tilt=0,float pulse=0,bool brand=false,Image backdrop=null,string tapped=null,float tapProgress=0,bool surfacePaint=true,Color foreground=default(Color),WidgetTiltFrame tiltFrame=default(WidgetTiltFrame),PointF glassMotion=default(PointF),float glassEnergy=0,PointF glassPointer=default(PointF),bool cacheLuxuryShell=true,GemSparkFrame gemSpark=default(GemSparkFrame),bool tileLabels=true,bool tileGlyphs=true,Func<string,Color> deviceForeground=null,LayoutOrnament[] motionOrnaments=null) {
+                string feedback=null,float clickScale=1,float tilt=0,float pulse=0,bool brand=false,Image backdrop=null,string tapped=null,float tapProgress=0,bool surfacePaint=true,Color foreground=default(Color),WidgetTiltFrame tiltFrame=default(WidgetTiltFrame),PointF glassMotion=default(PointF),float glassEnergy=0,PointF glassPointer=default(PointF),bool cacheLuxuryShell=true,GemSparkFrame gemSpark=default(GemSparkFrame),bool tileLabels=true,bool tileGlyphs=true,Func<string,Color> deviceForeground=null,LayoutOrnament[] motionOrnaments=null,GardenFrame gardenFrame=default(GardenFrame)) {
             ui=ui??new WidgetUiPreferences();
             var colors=WidgetPalette.For(ui.WidgetTheme);
-            var layoutTiles=tiles.ToArray();if(ui.WidgetTheme==13)return RealStarArt.Render(width,height,scale,opacity,layoutTiles,ui,page,pages,surfacePaint,tileLabels,tileGlyphs);
+            var layoutTiles=tiles.ToArray();if(ui.LocalSkin!=null&&ui.LocalSkin.IsGarden)return GardenRuntime.Render(width,height,scale,opacity,layoutTiles,ui,surfacePaint,tileLabels,tileGlyphs,page,pages,feedback,gardenFrame);GardenRuntime.Release();GardenDockNative.Release();if(ui.WidgetTheme==13)return RealStarArt.Render(width,height,scale,opacity,layoutTiles,ui,page,pages,surfacePaint,tileLabels,tileGlyphs);
             var bitmap=new Bitmap((int)Math.Ceiling(width*scale),(int)Math.Ceiling(height*scale),PixelFormat.Format32bppPArgb);
             using(var g=Graphics.FromImage(bitmap)) {
                 g.SmoothingMode=SmoothingMode.AntiAlias;

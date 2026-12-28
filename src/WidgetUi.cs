@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -17,7 +17,7 @@ namespace JiGe {
         readonly Timer uiTimer=new Timer { Interval=850 };
         readonly Timer gameWatch=new Timer { Interval=230 };
         readonly Timer glassWatch=new Timer { Interval=75 };
-        readonly Timer uiFrames=new Timer { Interval=16 };
+        readonly WidgetFrameClock uiFrames=new WidgetFrameClock();
         readonly Stopwatch tapMotion=new Stopwatch(), powerClock=Stopwatch.StartNew();
         readonly WidgetPowerBook powerTracks=new WidgetPowerBook();
         readonly WidgetTilt luxuryTilt=new WidgetTilt();
@@ -49,7 +49,7 @@ namespace JiGe {
 
         void WireWidgetUi() {
             uiTimer.Tick+=delegate { TickWidgetUi(); };
-            uiFrames.Tick+=delegate { PaintUiEffects(); };
+            uiFrames.Bind(this);uiFrames.Tick+=delegate { PaintUiEffects(); };
             glassWatch.Tick+=delegate {if(!WantsGlassCapture){glassWatch.Stop();return;}if(initialized)RefreshDesktopGlassFrame(DateTime.UtcNow);};
             uiCardInfo=Add("",null);
             menu.Items.Remove(uiCardInfo); menu.Items.Insert(1,uiCardInfo);
@@ -117,7 +117,7 @@ namespace JiGe {
         }
         void StopWidgetUi() {
             WidgetUiPreferences.Changed-=OnLocalAppearanceChanged;
-            gameWatch.Dispose(); glassWatch.Dispose(); StopDockV2(); uiTimer.Dispose(); uiFrames.Dispose(); desktopGlass.Dispose(); CloseQuickCenter();
+            gameWatch.Dispose(); glassWatch.Dispose(); StopDockV2(); uiTimer.Dispose(); uiFrames.Dispose(); gardenPresentBuffer.Dispose(); desktopGlass.Dispose(); CloseQuickCenter();
             powerTracks.Clear();luxuryTilt.Reset();visualHover.Close();glassTracker.Reset();ClearVisualProjection();
             if(IsHandleCreated) foreach(int id in uiHotKeys) UnregisterHotKey(Handle,id);
             if(controlPanel!=null && !controlPanel.IsDisposed) controlPanel.Dispose();
@@ -138,13 +138,14 @@ namespace JiGe {
             var previous=ui;
             int oldMonitor=ui==null?0:ui.Monitor,oldAnchor=ui==null?0:ui.Anchor;
             var priorControlTime=controlSettingsTime;
-            ui=WidgetUiPreferences.Load();uiFrames.Interval=ui.WidgetTheme==13?33:16;
+            ui=WidgetUiPreferences.Load();uiFrames.HighResolution=ui.LayoutTheme==14;uiFrames.Interval=ui.WidgetTheme==13?33:16;
             uiSettingsTime=WidgetUiPreferences.Updated();
             if(uiSettingsTime==DateTime.MinValue) { ui.Scale=settings.Scale; ui.Opacity=settings.Opacity; }
             controlPreferences=ControlPreferences.Load();
             controlSettingsTime=ControlPreferences.LastWriteUtc;
             // Hover styling remains, but all details now use the click-open mini panel.
             bool themeChanged=previous==null || previous.WidgetTheme!=ui.WidgetTheme || previous.SkinToken!=ui.SkinToken;
+            if(themeChanged){GardenStop();GardenDockNative.Release();gardenPresentBuffer.Dispose();}
             if(themeChanged || !LuxuryTiltEnabled){luxuryTilt.Reset();ClearVisualProjection();}
             if(themeChanged || !GlassMotionEnabled){glassTracker.Reset();gemSparkTracker.Reset();}
             if(themeChanged || ui.WindowClickThrough){hovered=null;visualHover.Close();}
@@ -194,7 +195,7 @@ namespace JiGe {
             Rectangle target=dockFrame.IsEmpty?Bounds:dockFrame;
             return GameModeDetector.WindowOverlaps(h,target)?h:IntPtr.Zero;
         }
-        bool WantsGlassCapture { get { return ui!=null&&Visible&&!closing&&!gameActive&&!SystemInformation.HighContrast&&
+        bool WantsGlassCapture { get { return ui!=null&&ui.LayoutTheme!=14&&Visible&&!closing&&!gameActive&&!SystemInformation.HighContrast&&
             (ThemeCatalog.Adaptive(ui.WidgetTheme)||(ui.WidgetTheme==0&&ui.BlurStrength>0)); }}
         Func<string,Color> DeviceGlassInk {get{return ThemeCatalog.Adaptive(ui.WidgetTheme)&&!SystemInformation.HighContrast?(Func<string,Color>)desktopGlass.DeviceForeground:null;}}
         void SyncGlassWatch(){
@@ -315,6 +316,7 @@ namespace JiGe {
         }
         void PaintUiEffects() {
             if(!MotionAllowed || closing || !Visible) {
+                GardenStop();
                 tapMotion.Reset(); luxuryTilt.Reset();glassTracker.Reset();gemSparkTracker.Reset();ClearVisualProjection();tapScale=1;tapAngle=0;tapProgress=0;tappedTile=null;
                 visualHover.SetTarget(!closing && Visible && !gameActive && !ui.WindowClickThrough?hovered:null,powerClock.Elapsed.TotalSeconds,false);
                 uiFrames.Stop();SyncPowerFrames();
@@ -338,7 +340,7 @@ namespace JiGe {
             // Layout and dock pump already present animation frames, never submit the same frame twice.
             if(!motion.IsRunning && !dockMotion.Running) {RefreshDesktopGlass(DateTime.UtcNow);Render();}
             if(!tapMotion.IsRunning && !PowerNeedsFrame() && !luxuryTilt.NeedsFrame &&
-                !HoverNeedsFrame() && !glassTracker.NeedsFrame && !gemSparkTracker.NeedsFrame && !desktopGlass.ContrastAnimating && !(ui.WidgetTheme==13&&Visible&&!DedicatedPanelActive&&dockMotion.Q<.01f))uiFrames.Stop();
+                !GardenNeedsFrame && !HoverNeedsFrame() && !glassTracker.NeedsFrame && !gemSparkTracker.NeedsFrame && !desktopGlass.ContrastAnimating && !(ui.WidgetTheme==13&&Visible&&!DedicatedPanelActive&&dockMotion.Q<.01f))uiFrames.Stop();
         }
         bool ChargeMotionEnabled {get{return ui!=null && ui.ChargeEffect && ui.Motion>=1 && MotionAllowed;}}
         bool LuxuryTiltEnabled {get{return ui!=null && ui.Motion>=2 && MotionAllowed &&
@@ -350,7 +352,7 @@ namespace JiGe {
             // only rings actually on display require repeating charge animation.
             if(dockMotion.Running)return false;
             if(dockMotion.Q>.99f) {
-                if(ui.EffectiveDockStyle==0||DockV2.Special(ui.EffectiveDockStyle,ui.WidgetTheme))return false;
+                if(ui.EffectiveDockStyle==0||DockV2.Special(ui.EffectiveDockStyle,ui.LayoutTheme))return false;
                 var chosen=DockV2.Select(DockPool(),ui.EffectiveDockStyle,ui.DockCount,
                     ui.EffectiveDockStyle==3?new[]{ui.DockFocus}:ui.DockPins,dockDCurrent==null?null:dockDCurrent.Id);
                 return ui.EffectiveDockStyle==2?
@@ -547,6 +549,7 @@ namespace JiGe {
             if(controlPanel!=null && !controlPanel.IsDisposed) { if(controlPanel.WindowState==FormWindowState.Minimized) controlPanel.WindowState=FormWindowState.Normal; if(!controlPanel.Visible)controlPanel.Show();controlPanel.BringToFront();controlPanel.Activate();WidgetInteraction.FocusFromClick(controlPanel.Handle); return; }
             controlPanel=new ControlPanelWindow(PanelDevices,QueueRefresh,()=>new AdaptationCenter(()=>MakeUiSnapshot().ToArray(),QueueRefresh).Show(),OpenCompatibilityReport,id=>OpenDpi(id));
             controlPanel.SetManualGameMode(()=>forceGame,b=>{if(forceGame!=b)ForceGameMode();});
+            var openedPanel=controlPanel;openedPanel.FormClosed+=delegate {if(ReferenceEquals(controlPanel,openedPanel))controlPanel=null;};
             controlPanel.Show();controlPanel.BringToFront();controlPanel.Activate();WidgetInteraction.FocusFromClick(controlPanel.Handle);
         }
     }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Linq;
 using System.Collections.Generic;
@@ -46,6 +46,15 @@ namespace JiGe {
         buttons[s.Action.AccessibleName=(i.Installed?"apply-":"get-")+i.Id]=s.Action;
         buttons[s.Detail.AccessibleName="detail-"+i.Id]=s.Detail;
     }
+    // Once the new page has been rebound, dispose only covers no current
+    // PictureBox can still reference. The tiny validated metadata is retained.
+    void TrimFeedCovers(){
+        var live=new HashSet<Item>(feedSlots.Select(s=>s.Current));
+        foreach(var i in online.Values)
+            if(i.Cover!=null&&!live.Contains(i)){
+                i.Cover.Dispose();i.Cover=null;
+            }
+    }
     void ChangePageControls(){
         if(page!="广场"||feedLabel==null||feedLabel.IsDisposed)return;
         feedLabel.Text=feedStatus;
@@ -69,6 +78,7 @@ namespace JiGe {
         foreach(var row in rows)if(row.Skin!=null)Cover(row);
         foreach(var s in feedSlots){buttons.Remove(s.Detail.AccessibleName);buttons.Remove(s.Action.AccessibleName);}
         for(int j=0;j<rows.Length;j++)BindSlot(feedSlots[j],rows[j]);
+        TrimFeedCovers();
         ChangePageControls();
         if(noticeLabel!=null&&!noticeLabel.IsDisposed)noticeLabel.Text=toast;
         if(!showFavorites&&searchBox!=null&&!searchBox.IsDisposed)searchBox.Text=query;
@@ -76,3 +86,4 @@ namespace JiGe {
     }
  }
 }
+

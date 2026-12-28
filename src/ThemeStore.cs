@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.IO;
 using System.IO.Compression;
 using System.Collections.Generic;
@@ -33,7 +33,7 @@ namespace JiGe {
             try{
                 if(!Key(Path.GetFileName(dir))||Path.GetDirectoryName(dir)!=Root)return;
                 LocalThemes.Regular(Root);LocalThemes.Regular(dir);
-                foreach(string name in new[]{"theme.ini","pattern.tile"}){
+                foreach(string name in new[]{"theme.ini","pattern.tile","garden.resources.zip"}){
                     var p=Path.Combine(dir,name);if(File.Exists(p)){LocalThemes.Regular(p);File.Delete(p);}
                 }
                 Directory.Delete(dir,false);
@@ -103,7 +103,14 @@ namespace JiGe {
         }
         static void Unpack(string source,string dir){
             using(var input=File.Open(source,FileMode.Open,FileAccess.Read,FileShare.Read)){
-                Check(input.Length>0&&input.Length<=65536,"主题包为空或超过 64 KB");
+                Check(input.Length>0,"主题包为空");
+                if(input.Length>65536){
+                    var resources=GardenResources.Read(input);
+                    Directory.CreateDirectory(dir);LocalThemes.Regular(dir);
+                    using(var cfg=new FileStream(Path.Combine(dir,"theme.ini"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){var b=resources["theme.ini"];cfg.Write(b,0,b.Length);cfg.Flush(true);}
+                    input.Position=0;using(var output=new FileStream(Path.Combine(dir,"garden.resources.zip"),FileMode.CreateNew,FileAccess.Write,FileShare.None)){input.CopyTo(output);output.Flush(true);}
+                    return;
+                }
                 var sums=Checksums(input);int index=0;
                 using(var zip=new ZipArchive(input,ZipArchiveMode.Read)){
                     Check(zip.Entries.Count==sums.Length,"只允许主题配置与可选纹理");
@@ -136,13 +143,14 @@ namespace JiGe {
             lock(Gate){
                 Directory.CreateDirectory(Root);LocalThemes.Regular(Root);
                 Point("space");
-                Check(new DriveInfo(Path.GetPathRoot(Path.GetFullPath(Root))).AvailableFreeSpace>=262144,"空间不足，至少需要 256 KB");
+                Check(new DriveInfo(Path.GetPathRoot(Path.GetFullPath(Root))).AvailableFreeSpace>=Math.Max(262144,new FileInfo(source).Length*2),"主题安装所需空间不足");
                 string key="pack-"+Guid.NewGuid().ToString("N"),dir=Path.Combine(Root,key);
                 bool published=false;
                 try{
                     Unpack(source,dir);string why;
                     var d=LocalThemes.ReadFolder(dir,null,null,out why);Check(d!=null,why);
                     Check((d.Pattern!=null)==File.Exists(Path.Combine(dir,"pattern.tile")),"纹理与配置不符");
+                    Check(d.IsGarden==File.Exists(Path.Combine(dir,"garden.resources.zip")),"资源与配置不符");
                     string path=Pointer(d.Id),backup=path+".old",next=path+".new";
                     Check(!File.Exists(backup)&&!File.Exists(next),"存在未完成的安装，请重启几格恢复");
                     bool update=File.Exists(path);

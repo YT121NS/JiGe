@@ -89,7 +89,10 @@ class KillJob:
 
 class ReaderProcess:
     def __init__(self, command=None, wakeup=None):
-        self.command = command or [sys.executable, "-I", "-B", str(Path(__file__).with_name("server.py")), "--reader-child"]
+        entry = Path(__file__).with_name("server_bootstrap.py")
+        if not entry.is_file():
+            entry = Path(__file__).with_name("server.py")
+        self.command = command or [sys.executable, "-I", "-B", str(entry), "--reader-child"]
         self.process = None
         self.job = None
         self.queue = None

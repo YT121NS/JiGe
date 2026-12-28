@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -8,21 +8,16 @@ namespace JiGe {
     internal sealed class WidgetSettings {
         static readonly string FilePath=Path.Combine(ApplicationPaths.DataDirectory,"widget.ini");
         internal Point? Position;
-        internal int Scale=100, Opacity=100, Anchor=2;
+        internal const int DefaultScale=80, DefaultOpacity=100;
+        internal int Scale=DefaultScale, Opacity=DefaultOpacity, Anchor=2;
         internal bool Locked, KeyboardFirst;
 
-        // Program and Widget are system-DPI-aware before loading. The primary
-        // Screen.Bounds is already native pixels; multiplying by DPI would
-        // misclassify high DPI 1080P as 1440P. The shorter side handles rotation.
+        // New-install default is 80% independent of display resolution; saved explicit values remain untouched.
         internal static int DefaultScaleForPixels(int width,int height) {
-            int shortSide=Math.Min(width,height);
-            return shortSide>0 && shortSide<=1200?80:100;
+            return DefaultScale;
         }
         internal static int PrimaryDefaultScale() {
-            try {
-                var primary=System.Windows.Forms.Screen.PrimaryScreen;
-                return primary==null?100:DefaultScaleForPixels(primary.Bounds.Width,primary.Bounds.Height);
-            } catch(InvalidOperationException) {return 100;}
+            return DefaultScale;
         }
         internal static WidgetSettings Load() {
             return Load(FilePath,PrimaryDefaultScale());

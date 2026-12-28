@@ -37,7 +37,7 @@ foreach($spec in 'Widget,几格桌面组件','Program,几格电量探测'){
  if($entry -eq 'Widget'){$flags+='/define:WIDGET'}
  $output=& $cc @flags "/main:JiGe.$entry" "/out:$dest\$file.exe" @src
  if($LASTEXITCODE){$output;throw "Build failed: $entry"}
- if((Get-Item "$dest/$file.exe").VersionInfo.FileVersion.Trim() -ne '1.0.5.0'){throw "Version: $file"}
+ if((Get-Item "$dest/$file.exe").VersionInfo.FileVersion.Trim() -ne '1.0.8.0'){throw "Version: $file"}
 }
 foreach($part in 'backend','assets','theme-center-assets','LICENSE','NOTICE.md','THIRD_PARTY_NOTICES.md','设备兼容目录.csv','使用说明.txt'){
  Copy-Item -LiteralPath $part -Destination $dest -Recurse
@@ -48,4 +48,4 @@ if($Portable){
  Copy-Item 主题测试初始配置.ini "$dest/test-profile/widget-ui.ini"
  if($Mock){Copy-Item 离线主题包 $dest -Recurse}
 }
-Write-Output "Verified runtime and catalog, compiled 1.0.5 in $dest"
+Write-Output "Verified runtime and catalog, compiled 1.0.8 in $dest"

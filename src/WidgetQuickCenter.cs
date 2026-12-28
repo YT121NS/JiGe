@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Collections.Generic;
@@ -108,7 +108,7 @@ namespace JiGe {
             var context=new QuickDeviceContext {
                 Id=device.Id,Name=UiName(device),FullName=device.Name,Kind=device.Kind,
                 Level=WidgetDevice.HasReliableDisplayLevel(device,device.Last)?device.Last.Level:"未知",Charge=device.Last.Charge,Transport=device.Transport,
-                Cached=device.Cached || device.Failures>0, F1=device.Id==F1Activity.DisplayId,IconStyle=ui.IconStyle,WarningColors=ui.UseWarningColors,
+                Cached=device.Cached || device.Failures>0, F1=device.Id==F1Activity.DisplayId,IconStyle=ui.WidgetTheme==13?ui.EffectiveStarIconStyle:ui.IconStyle,WarningColors=ui.UseWarningColors,
                 RingAccent=WidgetDevice.HasReliableDisplayLevel(device,device.Last)?ThemeCatalog.Ring(device.Last,device.Failures,ui,false,device.Kind,DevicePowerFrame(device).Alpha,OrderedTiles().FindIndex(d=>d.Id==device.Id)):
                     ThemeCatalog.DeviceAccent(ui,OrderedTiles().FindIndex(d=>d.Id==device.Id),device.Kind)
             };
@@ -143,6 +143,7 @@ namespace JiGe {
             await WarmQuickDpi();
         }
         void CaptureMiniPress(MouseEventArgs e) {
+            if(GardenBeginPress(e)){miniPress.Cancel();return;}
             if(e.Button!=MouseButtons.Left || closing || gameActive || ui.WindowClickThrough){miniPress.Cancel();return;}
             var pointer=PointToScreen(e.Location);
             bool docked=!dockFrame.IsEmpty && (dockMotion.Q>.001f || dockMotion.Running);
@@ -153,7 +154,7 @@ namespace JiGe {
             if(!page) {
                 if(docked){
                     id=DockMiniHit(pointer);
-                    if(id==null && DockV2.Special(ui.EffectiveDockStyle,ui.WidgetTheme)){miniPress.Cancel();return;}
+                    if(id==null && DockV2.Special(ui.EffectiveDockStyle,ui.LayoutTheme)){miniPress.Cancel();return;}
                     if(id!=null && (ui.EffectiveDockStyle==1 || ui.EffectiveDockStyle==3)){
                         var d=OrderedTiles().FirstOrDefault(v=>v.Id==id);
                         dedicated=IsModernMini(d);
@@ -255,12 +256,12 @@ namespace JiGe {
             Action previewNoOp=delegate {};
             var panel=new QuickCenter(rows,userHidden,forceGame,note.DoNotDisturb,previewNoOp,previewNoOp,
                 previewNoOp,previewNoOp,previewNoOp,name=>Task.FromResult(0),previewNoOp,
-                point=>!dedicated && Visible && Bounds.Contains(point),MotionAllowed && ui.Motion>=1,loadOutputs:VisualPreviewReadOutputs,context:context,audioActions:VisualPreviewAudioActions(),dedicated:dedicated,luxury:ui.WidgetTheme);
+                point=>!dedicated && Visible && Bounds.Contains(point),MotionAllowed && ui.Motion>=1,loadOutputs:VisualPreviewReadOutputs,context:context,audioActions:VisualPreviewAudioActions(),dedicated:dedicated,luxury:ui.WidgetTheme,garden:ui.LocalSkin);
 #else
             var panel=new QuickCenter(rows,userHidden,forceGame,note.DoNotDisturb,ToggleVisibility,ForceGameMode,
                 delegate {var value=UiNotificationOptions.Load(); value.DoNotDisturb=!value.DoNotDisturb; if(value.Save()){notificationOptions=value;notificationOptionsTime=UiNotificationOptions.Updated();}else{SetUiFeedback("设置未能保存");ReloadNotificationOptions();}if(quickCenter!=null&&!quickCenter.IsDisposed)quickCenter.SyncDndState(notificationOptions.DoNotDisturb);},
                 QueueRefresh,OpenControlPanel,async name=>{SetUiFeedback("音频 · "+name); await RefreshAudioWidget();},
-                delegate {ui.WindowClickThrough=false; CommitWidgetUi();}, point=>!dedicated && Visible && (Bounds.Contains(point) || NormalDock().Contains(point)),MotionAllowed && ui.Motion>=1,context:context,observeOutside:!candidateLiveCheck,dedicated:dedicated,luxury:ui.WidgetTheme);
+                delegate {ui.WindowClickThrough=false; CommitWidgetUi();}, point=>!dedicated && Visible && (Bounds.Contains(point) || NormalDock().Contains(point)),MotionAllowed && ui.Motion>=1,context:context,observeOutside:!candidateLiveCheck,dedicated:dedicated,luxury:ui.WidgetTheme,garden:ui.LocalSkin);
 #endif
             if(preparedAudio!=null){panel.ApplyPreparedAudio(preparedAudio);panel.AudioWarmInvalidate=()=>AudioWarm.Invalidate();}quickCenter=panel;
             if(delayedStarAudio!=null)CompleteStarAudioAsync(panel,device.Id,delayedStarAudio);
@@ -536,14 +537,14 @@ namespace JiGe {
         internal void EnforceDedicatedSize(){if(dedicated && !dedicatedExpected.IsEmpty && ClientSize!=dedicatedExpected)ClientSize=dedicatedExpected;}
         // All mini windows use the liquid-glass 100% reference, independent of widget zoom.
         internal float FitMiniScale(float displayDpi,Size available){
-            return Math.Min(displayDpi,Math.Min(available.Width/(380*.90f),available.Height/(dedicatedBaseHeight*.90f)));
+            int basisW=starAudio!=null?360:380,basisH=starAudio!=null?438:dedicatedBaseHeight;return Math.Min(displayDpi,Math.Min(available.Width/(basisW*.90f),available.Height/(basisH*.90f)));
         }
         internal void ApplyDedicatedScale(float scale){
             if(!dedicated||dedicatedScaled)return;dedicatedScaled=true;
             scale=Math.Max(.35f,Math.Min(2.5f,scale));
 
             scale*=.90f; dedicatedUiScale=scale;
-            dedicatedExpected=new Size((int)Math.Round(380*scale),(int)Math.Round(dedicatedBaseHeight*scale));
+            dedicatedExpected=new Size((int)Math.Round((starAudio!=null?360:380)*scale),(int)Math.Round((starAudio!=null?438:dedicatedBaseHeight)*scale));
             if(StarLive){StarMiniScale.Apply(starView,dedicatedExpected);ClientSize=dedicatedExpected;return;}
             if(Math.Abs(scale-1)<.001f)return;
             // Explicit DIP conversion avoids WinForms offscreen/monitor autoscale changing geometry twice.
@@ -565,7 +566,7 @@ namespace JiGe {
         internal Bitmap DedicatedRingSnapshot(){
             int r=(int)Math.Ceiling(DedicatedRingRadius+7);var b=new Bitmap(r*2,r*2,System.Drawing.Imaging.PixelFormat.Format32bppPArgb);
             using(var g=Graphics.FromImage(b)){g.SmoothingMode=SmoothingMode.AntiAlias;var p=new PointF(r,r);
-                if(luxuryTheme!=0)LuxuryMiniSkin.Ring(g,context,p,DedicatedRingRadius,luxuryTheme);
+                if(GardenMini)PaintGardenRing(g,context,p,DedicatedRingRadius);else if(luxuryTheme!=0)LuxuryMiniSkin.Ring(g,context,p,DedicatedRingRadius,luxuryTheme);
                 else DedicatedPanelArt.Ring(g,context,p,DedicatedRingRadius,1,DedicatedPanelArt.Ink,context.RingAccent.IsEmpty?DedicatedPanelArt.Teal:context.RingAccent);}
             return b;
         }
@@ -697,7 +698,7 @@ namespace JiGe {
         int placementGap;
         internal bool OutsideDismissed {get;private set;}
         [System.Runtime.InteropServices.DllImport("user32.dll")] static extern short GetAsyncKeyState(int key);
-        readonly Color ink,bg,card,dim; readonly int luxuryTheme; Bitmap luxuryBackdrop,luxuryMotionBackdrop;readonly Timer luxuryMotionTimer=new Timer{Interval=16};readonly GlassMotionTracker luxuryMotion=new GlassMotionTracker();GlassMotionFrame currentLuxuryFrame;readonly System.Diagnostics.Stopwatch luxuryClock=System.Diagnostics.Stopwatch.StartNew();readonly HashSet<Control> luxuryWired=new HashSet<Control>(); Color LuxuryAccent {get{return luxuryTheme==13?StarSkin.Cyan:luxuryTheme==0?DedicatedPanelArt.Teal:LuxuryMiniSkin.Gold(luxuryTheme);}}
+        readonly Color ink,bg,card,dim; readonly int luxuryTheme; Bitmap luxuryBackdrop,luxuryMotionBackdrop;readonly Timer luxuryMotionTimer=new Timer{Interval=16};readonly GlassMotionTracker luxuryMotion=new GlassMotionTracker();GlassMotionFrame currentLuxuryFrame;readonly System.Diagnostics.Stopwatch luxuryClock=System.Diagnostics.Stopwatch.StartNew();readonly HashSet<Control> luxuryWired=new HashSet<Control>(); Color LuxuryAccent {get{return GardenMini?GardenPink:luxuryTheme==13?StarSkin.Cyan:luxuryTheme==0?DedicatedPanelArt.Teal:LuxuryMiniSkin.Gold(luxuryTheme);}}
         readonly ComboBox outputs;
         readonly Button apply;
         readonly Label status;
@@ -722,21 +723,22 @@ namespace JiGe {
         internal void SyncDevice(QuickDeviceContext next){
             if(next==null||context==null||next.Id!=context.Id||IsDisposed)return;
             if(context.Audio&&hostedDedicated&&!dedicatedReady){pendingAudioContext=next;return;}
-            if(context.Level==next.Level&&context.Charge==next.Charge&&context.Cached==next.Cached&&context.Name==next.Name&&context.FullName==next.FullName&&context.Transport==next.Transport&&context.RingAccent==next.RingAccent)return;
-            context.Level=next.Level;context.Charge=next.Charge;context.Cached=next.Cached;context.Name=next.Name;context.FullName=next.FullName;context.RingAccent=next.RingAccent;context.Transport=next.Transport;
+            if(context.Level==next.Level&&context.Charge==next.Charge&&context.Cached==next.Cached&&context.Name==next.Name&&context.FullName==next.FullName&&context.Transport==next.Transport&&context.RingAccent==next.RingAccent&&context.IconStyle==next.IconStyle)return;
+            context.Level=next.Level;context.Charge=next.Charge;context.Cached=next.Cached;context.Name=next.Name;context.FullName=next.FullName;context.RingAccent=next.RingAccent;context.Transport=next.Transport;context.IconStyle=next.IconStyle;if(starAudio!=null)starAudio.SetDeviceIconStyle(context.IconStyle);
             foreach(var h in Controls.OfType<QuickDeviceHeader>())h.Invalidate();SyncStarDevice();
             DedicatedVisualRevision++;
         }
         internal QuickCenter(string[] rows,bool hidden,bool game,bool dnd,Action visibility,Action gameToggle,
-                Action dndToggle,Action refresh,Action open,Func<string,Task> audioNotice,Action restoreInput,Func<Point,bool> entry=null,bool motion=true,Func<OutputSnapshot> loadOutputs=null,QuickDeviceContext context=null,QuickAudioActions audioActions=null,bool observeOutside=true,bool dedicated=false,int luxury=0) {
+                Action dndToggle,Action refresh,Action open,Func<string,Task> audioNotice,Action restoreInput,Func<Point,bool> entry=null,bool motion=true,Func<OutputSnapshot> loadOutputs=null,QuickDeviceContext context=null,QuickAudioActions audioActions=null,bool observeOutside=true,bool dedicated=false,int luxury=0,LocalTheme garden=null) {
             bool dark=false;
             try { dark=Equals(Registry.GetValue(@"HKEY_CURRENT_USER\Software\Microsoft\Windows\CurrentVersion\Themes\Personalize",
                 "AppsUseLightTheme",1),0); } catch(UnauthorizedAccessException) {} catch(System.Security.SecurityException) {}
-            this.dedicated=dedicated; luxuryTheme=dedicated&&(luxury==10||luxury==12||luxury==13)?luxury:0; if(dedicated)dark=false;
+            this.dedicated=dedicated;gardenSkin=garden; luxuryTheme=dedicated&&(luxury==10||luxury==12||luxury==13)?luxury:0; if(dedicated)dark=false;
             ink=dedicated?DedicatedPanelArt.Ink:dark?Color.WhiteSmoke:Color.FromArgb(27,39,49);
             dim=dark?Color.FromArgb(178,192,196):Color.FromArgb(78,98,104);
             bg=dedicated?DedicatedPanelArt.Light:dark?Color.FromArgb(28,29,33):Color.FromArgb(245,248,251);
             card=dark?Color.FromArgb(46,53,58):Color.White; if(luxuryTheme==13){ink=StarSkin.Pale;dim=StarSkin.Dim;bg=StarSkin.Bg;card=StarSkin.Card;}else if(luxuryTheme!=0){ink=LuxuryMiniSkin.Ink(luxuryTheme);dim=LuxuryMiniSkin.Muted(luxuryTheme);bg=LuxuryMiniSkin.Background(luxuryTheme);card=LuxuryMiniSkin.Card(luxuryTheme);}
+            if(GardenMini){ink=GardenInk;dim=Color.FromArgb(119,106,132);bg=Color.FromArgb(212,234,250);card=Color.FromArgb(248,252,255);}
             this.context=context; this.observeOutside=observeOutside; this.motionEnabled=motion; this.audioActions=audioActions??new QuickAudioActions(true); audioApplied=audioNotice; entryContains=entry; readOutputs=loadOutputs??new Func<OutputSnapshot>(AudioShortcuts.ReadOutputs);
             Text="几格 · 迷你面板"; StartPosition=FormStartPosition.Manual; ShowInTaskbar=false;
             FormBorderStyle=FormBorderStyle.None; TopMost=true; BackColor=bg; ForeColor=ink; KeyPreview=true;
@@ -847,7 +849,7 @@ namespace JiGe {
                 Opacity=0;
             }
 
-            if(luxuryTheme==13&&context!=null&&(context.Mouse||context.Kind=="keyboard"||context.Audio))AttachStarLive(hidden,game,dnd,visibility,gameToggle,dndToggle,refresh,open,restoreInput);if(motion && !dedicated)Opacity=.78;
+            if(luxuryTheme==13&&context!=null&&(context.Mouse||context.Kind=="keyboard"||context.Controller||context.Audio))AttachStarLive(hidden,game,dnd,visibility,gameToggle,dndToggle,refresh,open,restoreInput);if(motion && !dedicated)Opacity=.78;
             appear.Tick+=delegate {
                 double t=OpeningProgress;
                 Opacity=standaloneDedicated?1-Math.Pow(1-t,3):.78+.22*(1-Math.Pow(1-t,3));PlaceAt(t);
@@ -879,7 +881,7 @@ namespace JiGe {
             // does not leave the tray mini panel permanently pinned.
             Deactivate+=delegate {if(observeOutside && !trayStandalone && !presentingDedicated && (!dedicated || dedicatedReady) && !AudioDropdownOpen && !IsDisposed && !Disposing && !EntryContains(Cursor.Position)){OutsideDismissed=true;CloseWhenReady();}};
             KeyDown+=delegate(object sender,KeyEventArgs e) {if(e.KeyCode==Keys.Escape)CloseWhenReady();};
-            Resize+=delegate {ApplyCorners();if(!StarLive)QueueMiniPerimeter();}; LocationChanged+=delegate{if(!StarLive)QueueMiniPerimeter();}; VisibleChanged+=delegate{if(!Visible)ConcealMiniPerimeter();}; ApplyCorners();if(dedicated&&luxuryTheme==0&&motionEnabled){WireAppleHover(this);appleHoverTimer.Tick+=delegate{TickAppleHover();};}if(luxuryTheme!=0&&motionEnabled&&!StarLive){WireLuxuryMove(this);luxuryMotionTimer.Tick+=delegate{RefreshLuxuryMotion();};}
+            Resize+=delegate {ApplyCorners();if(!StarLive)QueueMiniPerimeter();}; LocationChanged+=delegate{if(!StarLive)QueueMiniPerimeter();}; VisibleChanged+=delegate{if(!Visible)ConcealMiniPerimeter();}; ApplyCorners();if(dedicated&&luxuryTheme==0&&!GardenMini&&motionEnabled){WireAppleHover(this);appleHoverTimer.Tick+=delegate{TickAppleHover();};}if(luxuryTheme!=0&&motionEnabled&&!StarLive){WireLuxuryMove(this);luxuryMotionTimer.Tick+=delegate{RefreshLuxuryMotion();};}
         }
         protected override bool ShowWithoutActivation {get{return !observeOutside || (dedicated&&!dedicatedReady);}}
         static void EnsureNativeContext(){
@@ -954,6 +956,7 @@ namespace JiGe {
         }
         Bitmap appleScene,appleMaterial;
         internal void CaptureOpeningBackdrop(IntPtr owner=default(IntPtr)){
+            if(GardenMini){EnsureAppleMaterial();return;}
             if(luxuryTheme!=0||!dedicated||SystemInformation.HighContrast||IsDisposed||!IsHandleCreated||Opacity>0)return;
             Rectangle bounds;
             using(var sample=MiniBackdropCapture.Capture(Handle,owner,out bounds)){
@@ -983,9 +986,9 @@ namespace JiGe {
         }
         PointF applePointer,appleMotion;float appleEnergy;
         internal void SetAppleDesignScene(Bitmap scene){if(appleScene!=null)appleScene.Dispose();appleScene=scene==null?null:(Bitmap)scene.Clone();RefreshAppleMaterial();}
-        internal void SetAppleDesignMotion(PointF pointer,PointF motion,float energy){if(luxuryTheme!=0||appleScene==null||!motionEnabled)return;applePointer=pointer;appleMotion=motion;appleEnergy=energy;RefreshAppleMaterial();}
-        void EnsureAppleMaterial(){if(dedicated&&luxuryTheme==0&&appleScene!=null&&(appleMaterial==null||appleMaterial.Size!=ClientSize)){RefreshAppleMaterial();}}
-        void RefreshAppleMaterial(){if(appleMaterial!=null){appleMaterial.Dispose();appleMaterial=null;}if(dedicated&&luxuryTheme==0&&appleScene!=null&&Width>2&&Height>2)appleMaterial=AppleMiniDesign.Material(appleScene,ClientSize,applePointer,appleMotion,appleEnergy);Invalidate(true);QueueMiniPerimeter();}
+        internal void SetAppleDesignMotion(PointF pointer,PointF motion,float energy){if(GardenMini||luxuryTheme!=0||appleScene==null||!motionEnabled)return;applePointer=pointer;appleMotion=motion;appleEnergy=energy;RefreshAppleMaterial();}
+        void EnsureAppleMaterial(){if(GardenMini){if(appleMaterial==null||appleMaterial.Size!=ClientSize){if(appleMaterial!=null)appleMaterial.Dispose();appleMaterial=GardenMaterial();}return;}if(dedicated&&luxuryTheme==0&&appleScene!=null&&(appleMaterial==null||appleMaterial.Size!=ClientSize)){RefreshAppleMaterial();}}
+        void RefreshAppleMaterial(){if(GardenMini){EnsureAppleMaterial();Invalidate(true);return;}if(appleMaterial!=null){appleMaterial.Dispose();appleMaterial=null;}if(dedicated&&luxuryTheme==0&&appleScene!=null&&Width>2&&Height>2)appleMaterial=AppleMiniDesign.Material(appleScene,ClientSize,applePointer,appleMotion,appleEnergy);Invalidate(true);QueueMiniPerimeter();}
         void PaintAppleChild(Graphics g,Control c){EnsureAppleMaterial();if(appleMaterial==null)return;Point offset=PointToClient(c.PointToScreen(Point.Empty));g.DrawImageUnscaled(appleMaterial,-offset.X,-offset.Y);}
         protected override void OnPaintBackground(PaintEventArgs e){
             base.OnPaintBackground(e);if(luxuryTheme==13){StarSkin.Frame(e.Graphics,ClientRectangle,true);}else if(luxuryTheme!=0){EnsureLuxuryBackdrop();if(luxuryBackdrop!=null)e.Graphics.DrawImageUnscaled(luxuryMotionBackdrop??luxuryBackdrop,0,0);}else{EnsureAppleMaterial();if(appleMaterial!=null)e.Graphics.DrawImageUnscaled(appleMaterial,0,0);}
@@ -1363,6 +1366,7 @@ namespace JiGe {
             protected override void OnPaint(PaintEventArgs e) {
                 e.Graphics.Clear(Parent==null?SystemColors.Control:Parent.BackColor);var host=FindForm() as QuickCenter;if(host!=null){if(host.luxuryTheme!=0)host.PaintLuxuryChild(e.Graphics,this);else host.PaintAppleChild(e.Graphics,this);}
                 e.Graphics.SmoothingMode=SmoothingMode.AntiAlias;
+                if(host!=null&&host.GardenMini&&AppleMiniDesign.HasActionGlyph(Text)){GardenAction(e.Graphics,ClientRectangle,Text,Font,hoverAlpha,down,Enabled,switchProgress,utilityPulse,utilityTime,switchLift);return;}
                 if(host!=null&&host.dedicated&&AppleMiniDesign.HasActionGlyph(Text)){
                     if(AppleMiniDesign.HasActionGlyph(Text)){
                         using(var layer=new Bitmap(Width,Height,System.Drawing.Imaging.PixelFormat.Format32bppPArgb))
@@ -1430,7 +1434,7 @@ namespace JiGe {
                 using(var fill=new SolidBrush(host!=null&&host.dedicated&&host.luxuryTheme==0?Color.FromArgb(229,body):body)){g.FillPath(fill,p);if(host!=null&&host.dedicated&&host.luxuryTheme==0)using(var pen=new Pen(Color.FromArgb(43,109,131,143),.8f))g.DrawPath(pen,p);} var q=FindForm() as QuickCenter;int luxury=q==null?0:q.luxuryTheme;if(luxury!=0){LuxuryMiniSkin.Header(g,ClientRectangle,luxury);using(var clip=RoundOutline(new RectangleF(1,1,Width-2,Height-2),22))q.PaintCardReflection(g,this,clip);}
                 if(dedicated){
                     float k=Width/340f;
-                    if(q==null||!q.dedicatedSnapshotSuppressRing){if(luxury!=0)LuxuryMiniSkin.Ring(g,c,new PointF(62*k,Height/2f),38*k,luxury);else DedicatedPanelArt.Ring(g,c,new PointF(62*k,Height/2f),38*k,1,DedicatedPanelArt.Ink,c.RingAccent.IsEmpty?DedicatedPanelArt.Teal:c.RingAccent);}
+                    if(q==null||!q.dedicatedSnapshotSuppressRing){if(q!=null&&q.GardenMini)PaintGardenRing(g,c,new PointF(62*k,Height/2f),38*k);else if(luxury!=0)LuxuryMiniSkin.Ring(g,c,new PointF(62*k,Height/2f),38*k,luxury);else DedicatedPanelArt.Ring(g,c,new PointF(62*k,Height/2f),38*k,1,DedicatedPanelArt.Ink,c.RingAccent.IsEmpty?DedicatedPanelArt.Teal:c.RingAccent);}
                     int x0=(int)(118*k);
                     using(var titleFont=TitleFont())
                     using(var valueFont=new Font(luxury!=0?"Georgia":"Microsoft YaHei UI",Math.Max(13,18*k),FontStyle.Bold))

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Windows.Forms;
@@ -10,7 +10,8 @@ using System.Runtime.InteropServices;
 using System.Collections.Generic;
 namespace JiGe {
 sealed class V7Mini:Form {
- internal double OrnamentElapsed{get{return motion.Elapsed.TotalMilliseconds;}}internal Action RequestMorphClose;internal int Kind,Level,Current; internal bool Linked=true,Charging,GameOn,DndOn,WidgetHidden,Scanning,Hovered;internal bool WarningColors=true;
+ internal double OrnamentElapsed{get{return motion.Elapsed.TotalMilliseconds;}}internal Action RequestMorphClose;internal int Kind,Level,Current;internal int DeviceIconStyle=2;
+ internal void SetDeviceIconStyle(int n){if(DeviceIconStyle==n)return;DeviceIconStyle=n;if(ScanButton!=null)ScanButton.Invalidate();Invalidate();} internal bool Linked=true,Charging,GameOn,DndOn,WidgetHidden,Scanning,Hovered;internal bool WarningColors=true;
  internal Action<int> LiveDpi,LiveAction;internal Action LiveGame,LiveDnd,LiveScan;internal bool Writable; internal string Model,LastAction="",Feedback="";
  internal StarButton[] Dpi,Actions;internal StarButton Game,Dnd,CloseButton,MinButton;internal Button ScanButton;
  readonly System.Windows.Forms.Timer idle=new System.Windows.Forms.Timer{Interval=16},scan=new System.Windows.Forms.Timer{Interval=16},clear=new System.Windows.Forms.Timer{Interval=1200},move=new System.Windows.Forms.Timer{Interval=16};
@@ -24,7 +25,7 @@ sealed class V7Mini:Form {
   internal void TestHover(bool v){if(v)OnMouseEnter(EventArgs.Empty);else OnMouseLeave(EventArgs.Empty);}
   protected override void OnPaint(PaintEventArgs e){var g=e.Graphics;using(StarMiniScale.Begin(g,this)){var logical=StarMiniScale.Size(this);int Width=logical.Width,Height=logical.Height;StarSkin.Blit(g,this);Color c=owner.Scanning?StarSkin.Cyan:owner.Linked?StarSkin.Dim:StarSkin.C(0x77648c);
    for(int i=0;i<2;i++)for(int j=0;j<2;j++){int x=i==0?4:Width-5,y=j==0?4:Height-5;StarSkin.F(g,c,i==0?x:x-11,y,12,2);StarSkin.F(g,c,x,j==0?y:y-11,2,12);}
-   StarSkin.AssetFit(g,owner.Kind==0?"mini-mouse":"keyboard",new Rectangle(owner.Kind==0?18:8,10,owner.Kind==0?40:61,46));
+   if(owner.Kind==3)WidgetArt.DrawStarEquipmentGlyph(g,3,owner.DeviceIconStyle,new Rectangle(6,9,65,48));else {var iconBounds=new Rectangle(owner.Kind==0?18:8,10,owner.Kind==0?40:61,46);if(owner.DeviceIconStyle==0)iconBounds.Inflate(2,2);WidgetArt.DrawStarEquipmentGlyph(g,owner.Kind,owner.DeviceIconStyle,iconBounds,owner.Kind==0);}
    if(!owner.Linked)using(var b=new SolidBrush(Color.FromArgb(150,StarSkin.Bg)))g.FillRectangle(b,12,11,Width-24,Height-22);
    if(owner.Scanning){int y=6+(int)(Math.Min(1,owner.scanClock.ElapsedMilliseconds/520.0)*(Height-13));StarSkin.F(g,StarSkin.C(0x36466c),5,y-2,Width-10,5);StarSkin.F(g,StarSkin.Cyan,5,y,Width-10,2);StarSkin.F(g,StarSkin.Pale,12,y,Width-24,1);StarSkin.F(g,StarSkin.Pink,4,y-3,2,6);StarSkin.F(g,StarSkin.Pink,Width-6,y-3,2,6);}
   }}
@@ -65,7 +66,7 @@ sealed class V7Mini:Form {
  internal void CloseAnimated(){if(!Visible||Moving)return;opening=false;anchor=Location;moveClock.Restart();move.Start();}
  protected override void Dispose(bool d){if(d){idle.Dispose();scan.Dispose();clear.Dispose();move.Dispose();}base.Dispose(d);}
  internal bool SuppressTransitionRocket; protected override void OnPaintBackground(PaintEventArgs e){using(StarMiniScale.Begin(e.Graphics,this))StarSkin.Frame(e.Graphics,new Rectangle(Point.Empty,StarMiniScale.Size(this)),true);}
- protected override void OnPaint(PaintEventArgs e){var g=e.Graphics;using(StarMiniScale.Begin(g,this)){var logical=StarMiniScale.Size(this);int Width=logical.Width,Height=logical.Height;double m=OrnamentRunning?motion.Elapsed.TotalMilliseconds:0;StarSkin.Glyph(g,Kind,22,14,2,StarSkin.Pale);StarSkin.T(g,Kind==0?"鼠标控制":"键盘信息",StarSkin.Pale,new Rectangle(Kind==0?53:61,8,215,32),21,true);StarSkin.F(g,StarSkin.C(0xbe6cf1),16,51,Width-33,2);
+ protected override void OnPaint(PaintEventArgs e){var g=e.Graphics;using(StarMiniScale.Begin(g,this)){var logical=StarMiniScale.Size(this);int Width=logical.Width,Height=logical.Height;double m=OrnamentRunning?motion.Elapsed.TotalMilliseconds:0;if(Kind==3)WidgetArt.DrawStarEquipmentGlyph(g,3,DeviceIconStyle,DeviceIconStyle==0?new Rectangle(20,11,30,20):new Rectangle(21,12,28,18));else WidgetArt.DrawStarHeaderGlyph(g,Kind,DeviceIconStyle,22,14);StarSkin.T(g,Kind==0?"鼠标控制":Kind==3?"手柄信息":"键盘信息",StarSkin.Pale,new Rectangle(Kind==0?53:61,8,215,32),21,true);StarSkin.F(g,StarSkin.C(0xbe6cf1),16,51,Width-33,2);
   if(Linked&&Level>=0)StarSkin.MiniLevel(g,Level,new Rectangle(127,69,136,65),WarningColors&&!Charging&&Level<=20?(Level<=5?Color.FromArgb(255,98,108):Level<=10?Color.FromArgb(255,159,67):Color.FromArgb(255,209,102)):StarSkin.Pale);
   else if(Linked){StarSkin.Chain(g,177,80,4);StarSkin.T(g,"电量未知",StarSkin.Dim,new Rectangle(124,104,140,22),16,true,ContentAlignment.MiddleCenter);StarSkin.UnknownBar(g,new Rectangle(166,127,62,10));}
   else StarSkin.T(g,"未连接",StarSkin.Dim,new Rectangle(124,81,140,41),23,true,ContentAlignment.MiddleCenter);

@@ -92,6 +92,8 @@ namespace JiGe {
             internal readonly Color Background,Foreground,Highlight,Edge,Disabled;
             internal MenuColors(int theme) {
                 UseSystemColors=false;
+                if(theme==14){Background=Color.FromArgb(242,249,254);Foreground=Color.FromArgb(91,44,72);
+                    Highlight=Color.FromArgb(248,218,233);Edge=Color.FromArgb(163,200,228);Disabled=Color.FromArgb(115,99,120);return;}
                 var palette=WidgetPalette.For(theme);
                 Background=theme==1?Color.FromArgb(245,249,250):Opaque(palette.Bottom);
                 Color dark=Color.FromArgb(18,31,43),light=Color.FromArgb(246,249,251);

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -13,6 +13,9 @@ namespace JiGe {
         internal string Id,Version,Name,Author,Minimum;
         internal int Top,Bottom,Ink,Accent,Charge,Bytes;
         internal string[] Pattern;
+        internal string GardenArchive;
+        internal Dictionary<string,byte[]> GardenData;
+        internal bool IsGarden {get{return GardenArchive!=null;}}
         internal string Token {get{return Id+"@"+Version;}}
         internal void Paint(Graphics g,GraphicsPath path,RectangleF bounds,int opacity) {
             int alpha=Math.Max(1,Math.Min(255,(int)Math.Round(opacity*2.55)));
@@ -68,7 +71,14 @@ namespace JiGe {
                     data.Add(parts[0],parts[1]);
                 }
                 Require(data.Count==12&&IdOk(data["id"])&&(id==null||data["id"]==id)&&Release(data["version"])&&Release(data["minimum"]));
-                Require(data["format"]=="1"&&new Version(data["minimum"])<=new Version(Program.Version),"主题要求更高版本的几格");
+                Require((data["format"]=="1"||data["format"]=="2")&&new Version(data["minimum"])<=new Version(Program.Version),"主题要求更高版本的几格");
+                if(data["format"]=="2"){
+                    Require(data["id"]==GardenResources.ThemeId,"未认可的资源主题");
+                    string archive=Path.Combine(dir,"garden.resources.zip");Regular(archive);
+                    var content=GardenResources.ReadStored(archive);Require(GardenResources.Digest(content["theme.ini"])==GardenResources.IniDigest,"资源配置未认可");d.GardenData=content;d.Bytes+=(int)new FileInfo(archive).Length;
+                    Require(GardenResources.Digest(File.ReadAllBytes(Path.Combine(dir,"theme.ini")))==GardenResources.IniDigest,"主题配置被修改");
+                    d.GardenArchive=archive;
+                }else Require(data["id"]!=GardenResources.ThemeId,"不能用传统格式替换资源主题");
                 Require(version==null||version==data["version"],"本地主题版本与保存的版本不一致");
                 d.Id=data["id"];d.Version=data["version"];d.Minimum=data["minimum"];d.Name=data["name"];d.Author=data["author"];
                 d.Top=ColorValue(data["top"]);d.Bottom=ColorValue(data["bottom"]);d.Ink=ColorValue(data["ink"]);

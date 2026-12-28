@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Globalization;
@@ -34,15 +34,15 @@ namespace JiGe {
     internal static class DockV2 {
         internal static readonly string[] Names={"A 光痕","B 双环","C 微点","D 低电优先"};
         internal static readonly string[] SpecialNames={"完整贴边","黑框收纳"};
-        internal static bool Special(int style,int theme){return (theme==10||theme==12||theme==13)&&(style==4||style==5);}
-        internal static string StyleName(int style){return style>=4&&style<=5?SpecialNames[style-4]:Names[Math.Max(0,Math.Min(3,style))];}
+        internal static bool Special(int style,int theme){return (theme==14&&style>=6&&style<=8)||(theme==10||theme==12||theme==13)&&(style==4||style==5);}
+        internal static string StyleName(int style){return style>=6&&style<=8?new[]{"Kitty 探头","Kitty 趴边","彩虹"}[style-6]:style>=4&&style<=5?SpecialNames[style-4]:Names[Math.Max(0,Math.Min(3,style))];}
         internal static float Clamp(float x){return Math.Max(0,Math.Min(1,x));}
         internal static float Smooth(float t){t=Clamp(t);return t*t*(3-2*t);}
         internal static float Mix(float a,float b,float t){return a+(b-a)*t;}
         internal static PointF Mix(PointF a,PointF b,float t){return new PointF(Mix(a.X,b.X,t),Mix(a.Y,b.Y,t));}
         internal static bool Across(DockSide side){return side==DockSide.Top||side==DockSide.Bottom;}
         internal static SizeF ClosedSize(int style,int count,DockSide side,int theme=0) {
-            if(theme==13)return StarEdgePreview.ClosedFor(style,side,count);if(Special(style,theme))return style==4?new SizeF(54,54):Across(side)?new SizeF(54,52):new SizeF(52,54);
+            if(theme==14&&style>=6&&style<=8)return GardenGrip.Closed(style,side);if(theme==13)return StarEdgePreview.ClosedFor(style,side,count);if(Special(style,theme))return style==4?new SizeF(54,54):Across(side)?new SizeF(54,52):new SizeF(52,54);
             count=Math.Max(1,Math.Min(3,count));
             var dim=style==0?new SizeF(14,70):style==1?new SizeF(48,50+38*(count-1)):
                 style==2?new SizeF(20,24+14*(count-1)):new SizeF(94,44);
@@ -182,7 +182,7 @@ namespace JiGe {
         internal static float VisualProgress(float q){return Clamp(q)*(1-EndpointBlend(q));}
         internal static SizeF TransitSize(SizeF open,SizeF closed,float q,float phase,bool opening,int motion,
                 int style,int theme,DockSide side,DockV2Device[] page,DockV2Device[] chosen,PointF[] layout){
-            var size=LiveSize(open,closed,q,phase,opening,motion);if(theme==13)return size;
+            var size=LiveSize(open,closed,q,phase,opening,motion);if(theme==13)return size;if(theme==14)style=0;
             if(style==1)size=DockOrbit.Fit(size,DockOrbit.Positions(DockOrbit.SourceOffsets(page,chosen,layout,side),side,q,theme),q);
             else size=FitTransit(size,style,side,q,page,chosen,layout);
             float finish=EndpointBlend(q);

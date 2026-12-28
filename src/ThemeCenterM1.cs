@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Drawing;
@@ -126,7 +126,7 @@ internal sealed partial class ThemeCenterM1Page : Panel {
         foreach(var old in items.Where(x=>x.Skin!=null&&x.Cover!=null))old.Cover.Dispose();
         items.RemoveAll(x=>x.Skin!=null);
         foreach(var d in LocalThemes.List())items.Add(new Item{
-            Skin=d,Id=d.Id,Name=d.Name,Author=d.Author,Group="个性化",Desc=d.Pattern==null?"本地配色主题 · 使用几格的设备图标和电量环。":"本地纹理主题 · 自定义纹理搭配原生充电动效。",
+            Skin=d,Id=d.Id,Name=d.Name,Author=d.Author,Group="个性化",Desc=d.IsGarden?"Kitty 花园私人主题 · 横向云朵组件、四类专属 Mini、专属贴边及互动。":d.Pattern==null?"本地配色主题 · 使用几格的设备图标和电量环。":"本地纹理主题 · 自定义纹理搭配原生充电动效。",
             Local=d.Version,Version=d.Version,Min=d.Minimum,Renderer=0,Installed=true,Size=d.Bytes+" 字节"});
         MatchLibrary();
     }
@@ -195,10 +195,17 @@ internal sealed partial class ThemeCenterM1Page : Panel {
     RoundSurface Box(Control host,int x,int y,int w,int h,Color? fill=null){var box=new RoundSurface(fill??surface,border);Put(host,box,x,y,w,h);return box;}
     Bitmap NativeCover(Item item,bool charging=false,float factor=0,float gem=-1,double phase=0,int launch=0){
 
+        if(item.Skin!=null&&item.Skin.IsGarden&&!charging){
+            {
+                var content=item.Skin.GardenData;
+                using(var imageStream=new MemoryStream(content["garden-cover.png"],false))
+                using(var im=Image.FromStream(imageStream,true,true))return new Bitmap(im);
+            }
+        }
         int id=item.Renderer;var opts=new WidgetUiPreferences{WidgetTheme=id,Accent=ThemeCatalog.Accent(id),ShowPercent=true};
         if(item.Skin!=null)opts.UseLocal(item.Skin);
         if(item.Id=="mint")opts.Accent=0x80f3c1;
-        int count=id==13?3:2;var layout=new WidgetUiLayout(count,1,true,true,opts.ItemGap,opts.WidgetTheme);
+        int count=id==13||opts.LayoutTheme==14?3:2;var layout=new WidgetUiLayout(count,1,true,true,opts.ItemGap,opts.LayoutTheme);
         var tiles=new WidgetTile[count];
         for(int j=0;j<count;j++){var d=new WidgetDevice(j==2?WidgetDevice.AudioId:"preview-"+j,"模拟设备");d.Kind=j==0?"mouse":j==1?"keyboard":"audio";
             var r=new Reading("效果演示"){Level=j==2?"未知":j==0?(id==13?"84%":"86%"):(id==13?"62%":"52%"),Online="已响应",Charge=charging&&j==0?"充电中":"未充电"};
@@ -271,7 +278,7 @@ internal sealed partial class ThemeCenterM1Page : Panel {
             shell.SetBounds(0,0,Width,total);Height=total;
             ResumeLayout();Invalidate();
         }finally{layoutBusy=false;if(freeze)SendMessage(Handle,11,new IntPtr(1),IntPtr.Zero);Invalidate(true);designOwner.ReviewM1Resize();if(Parent!=null){Parent.Invalidate(true);Parent.Update();}}
-        if(HasFeed&&page=="广场")EnsureCatalog();
+        if(HasFeed&&page=="广场"){TrimFeedCovers();EnsureCatalog();}
     }
     void Gallery(){
         bool mine=page=="我的";
@@ -484,6 +491,7 @@ internal static class ThemeCenterM1Entry {
     }
 }
 }
+
 
 
 

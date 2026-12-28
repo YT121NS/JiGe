@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -138,8 +138,11 @@ namespace JiGe{
     }g.Restore(save);
    }
   }
-  internal static void DrawNoticeModeB(Graphics g,Image backdrop,RectangleF final,RectangleF dockRect,DockV2Device[] selected,string id,float t,WidgetUiPreferences ui,bool dark,string kind,string name,int pct,int severity){
+  internal static void DrawNoticeModeB(Graphics g,Image backdrop,RectangleF final,RectangleF dockRect,DockV2Device[] selected,string id,float t,WidgetUiPreferences ui,bool dark,string kind,string name,int pct,int severity,Bitmap gardenCard=null){
    if(t<=0)return;t=Math.Min(1,t);
+   if(GardenLowBatterySkin.Applies(ui)){
+    if(gardenCard!=null)GardenLowBatterySkin.Draw(g,gardenCard,final,t);else using(var transient=GardenLowBatterySkin.Card(ui,kind,name,pct,severity))GardenLowBatterySkin.Draw(g,transient,final,t);return;
+   }
    if(ui.WidgetTheme==13){DrawStarNotice(g,final,dockRect,t,kind,name,pct,severity);return;}
    var ink=ThemeCatalog.Foreground(ui,dark?Color.White:Color.FromArgb(29,47,65));
    // The original dock cap is the source of the new round lobe. Its own texture

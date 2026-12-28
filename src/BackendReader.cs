@@ -232,7 +232,9 @@ namespace JiGe {
             Stop();
             var engine=Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"backend","engine");
             if (!Directory.Exists(engine)) engine=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..","backend","engine"));
-            var info=new ProcessStartInfo(Path.Combine(engine,"runtime","python.exe"),"-I -B \""+Path.Combine(engine,"server.py")+"\" --probe-families off") {
+            string entry=Path.Combine(engine,"server_bootstrap.py");
+            if(!File.Exists(entry))entry=Path.Combine(engine,"server.py");
+            var info=new ProcessStartInfo(Path.Combine(engine,"runtime","python.exe"),"-I -B \""+entry+"\" --probe-families off") {
                 WorkingDirectory=engine, UseShellExecute=false, CreateNoWindow=true, RedirectStandardInput=true,
                 RedirectStandardOutput=true, RedirectStandardError=true, StandardOutputEncoding=Encoding.UTF8
             };

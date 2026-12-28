@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -20,8 +20,8 @@ namespace JiGe {
         internal ControlDockPreview(WidgetUiPreferences options,DockV2Device[] samples,DockSide side,bool animate=true,int previewPageCount=0) {
             ui=options;this.side=side;
             chosen=DockV2.Select(samples,ui.EffectiveDockStyle,ui.DockCount,ui.EffectiveDockStyle==3?new[]{ui.DockFocus}:ui.DockPins,null);
-            page=samples.Take(previewPageCount>0?Math.Min(12,previewPageCount):Math.Max(3,Math.Min(4,ui.DockCount))).ToArray();
-            var l=new WidgetUiLayout(Math.Max(1,page.Length),ui.Layout,ui.Dense,ui.ShowPercent,ui.ItemGap,ui.WidgetTheme);
+            page=samples.Take(previewPageCount>0?Math.Min(ui.LayoutTheme==14?4:12,previewPageCount):Math.Max(3,Math.Min(4,ui.DockCount))).ToArray();
+            var l=new WidgetUiLayout(Math.Max(1,page.Length),ui.Layout,ui.Dense,ui.ShowPercent,ui.ItemGap,ui.LayoutTheme);
             open=new SizeF(l.Width,l.PanelHeight);
             offsets=page.Select((d,i)=>{var p=l.At(i);return new PointF(p.X-open.Width/2,p.Y+60-open.Height/2);}).ToArray();
             tiles=page.Select((d,i)=>{
@@ -30,7 +30,7 @@ namespace JiGe {
                 return new WidgetTile{Device=device,Reading=read,Alpha=1,Fill=WidgetArt.Fill(read),X=point.X,Y=point.Y,Picture=d.Picture,PowerFrame=d.PowerFrame};
             }).ToArray();
             for(int i=0;i<page.Length;i++){page[i].SourceTile=tiles[i];page[i].GlobalIndex=i;tiles[i].GlobalIndex=i;}
-            closed=DockV2.ClosedSize(ui.EffectiveDockStyle,chosen.Length,side,ui.WidgetTheme);special=DockV2.Special(ui.EffectiveDockStyle,ui.WidgetTheme);
+            closed=DockV2.ClosedSize(ui.EffectiveDockStyle,chosen.Length,side,ui.LayoutTheme);special=DockV2.Special(ui.EffectiveDockStyle,ui.LayoutTheme);
             // The entire trajectory is fitted once, never rescaled from frame to
             // frame. Overshoot and multi-device orbit bounds are included.
             float w=Math.Max(open.Width,closed.Width),h=Math.Max(open.Height,closed.Height);
@@ -41,7 +41,7 @@ namespace JiGe {
             envelope=new SizeF(w+4,h+4);
         }
         internal SizeF Size(float q,float t,bool opening) {
-            return DockV2.TransitSize(open,closed,q,t,opening,ui.Motion,ui.EffectiveDockStyle,ui.WidgetTheme,side,page,chosen,offsets);
+            return DockV2.TransitSize(open,closed,q,t,opening,ui.Motion,ui.EffectiveDockStyle,ui.LayoutTheme,side,page,chosen,offsets);
         }
         internal float ViewScale(Rectangle viewport,float maxScale) {
             return Math.Max(.01f,Math.Min(maxScale,Math.Min(viewport.Width/envelope.Width,viewport.Height/envelope.Height)));

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Linq;
@@ -126,7 +126,8 @@ namespace JiGe {
             spacing.AccessibleName="卡片间距";
             var iconLabel=Label("图标风格",normal);
             Place(panel,iconLabel,24,200,80,36);
-            var icon=Choice(panel,new[]{"白色实心","线性","轮廓"},appearance.IconStyle,n=>{appearance.IconStyle=n;save();},104,200,128);
+            var iconNames=new[]{"白色实心","线性","轮廓"};
+            var icon=Choice(panel,iconNames,appearance.WidgetTheme==13?appearance.EffectiveStarIconStyle:appearance.IconStyle,n=>{if(appearance.WidgetTheme==13)appearance.StarIconStyle=n;else appearance.IconStyle=n;save();},104,200,128);
             icon.FieldName=icon.AccessibleName="图标风格";
             var sortLabel=Label("排序方式",normal);
             Place(panel,sortLabel,280,200,80,36);
@@ -141,11 +142,12 @@ namespace JiGe {
             var ringSwatch=ColorSample(panel,253,294,"快捷环色样色");
             var ringCustom=Button("自定义…",false);Place(panel,ringCustom,286,292,112,32);
             refreshAdvancedTheme=delegate {
-                bool pixel=appearance.WidgetTheme==13;bool locked=ThemeCatalog.Luxury(appearance.WidgetTheme)||pixel;
-                blur.Enabled=corner.Enabled=ringWidth.Enabled=spacing.Enabled=icon.Enabled=!pixel;
-                string fixedHelp="星旅像素使用固定像素边框、图标及间距；这些设置不适用。排序及低电警示仍可调整。";
-                foreach(Control item in new Control[]{blur,corner,ringWidth,spacing,icon}){item.AccessibleDescription=pixel?fixedHelp:"";tips.SetToolTip(item,pixel?fixedHelp:"");}
-                blurHelp.Text=pixel?"星旅像素：固定像素轮廓，不适用模糊、圆角及环粗细。":"仅轻透磨砂、液态玻璃、白透玻璃适用";
+                blur.Value=appearance.BlurStrength;
+                bool pixel=appearance.WidgetTheme==13,garden=appearance.LayoutTheme==14;bool locked=ThemeCatalog.Luxury(appearance.WidgetTheme)||pixel||garden;
+                blur.Enabled=corner.Enabled=ringWidth.Enabled=spacing.Enabled=!(pixel||garden);icon.Enabled=true;icon.ReplaceChoices(iconNames,pixel?appearance.EffectiveStarIconStyle:appearance.IconStyle);
+                string fixedHelp="星旅像素使用固定像素边框及间距；这些设置不适用。排序及低电警示仍可调整。";
+                foreach(Control item in new Control[]{blur,corner,ringWidth,spacing}){item.AccessibleDescription=pixel?fixedHelp:"";tips.SetToolTip(item,pixel?fixedHelp:"");}
+                blurHelp.Text=garden?"Kitty 花园使用原始多层云朵，不适用额外模糊、圆角、环粗细与间距。":pixel?"星旅像素：固定像素轮廓，不适用模糊、圆角及环粗细。":"仅轻透磨砂、液态玻璃、白透玻璃适用";
                 int themeAccent=appearance.DefaultAccent;
                 int id=locked||appearance.Accent==themeAccent?0:Array.IndexOf(colors,appearance.Accent)+1;
                 if(!locked && id==0 && appearance.Accent!=themeAccent)id=5;
@@ -159,14 +161,14 @@ namespace JiGe {
                 SetColorSample(ringSwatch,rgb,"快捷环色");
             };
             pickRing=delegate {
-                if(ThemeCatalog.Luxury(appearance.WidgetTheme)||appearance.WidgetTheme==13)return;
+                if(appearance.LayoutTheme==14||ThemeCatalog.Luxury(appearance.WidgetTheme)||appearance.WidgetTheme==13)return;
                 using(var picker=new ModernColorPicker(this,FromRgb(appearance.Accent))) {
                     if(picker.ShowDialog(this)==DialogResult.OK){appearance.Accent=picker.Color.ToArgb()&0xFFFFFF;save();}
                 }
                 refreshAdvancedTheme();
             };
             ringChoice=Choice(panel,ringNames,0,n=>{
-                if(ThemeCatalog.Luxury(appearance.WidgetTheme)||appearance.WidgetTheme==13){refreshAdvancedTheme();return;}
+                if(appearance.LayoutTheme==14||ThemeCatalog.Luxury(appearance.WidgetTheme)||appearance.WidgetTheme==13){refreshAdvancedTheme();return;}
                 if(n==5){pickRing();return;}
                 appearance.Accent=n==0?appearance.DefaultAccent:colors[n-1];save();refreshAdvancedTheme();
             },112,292,139);

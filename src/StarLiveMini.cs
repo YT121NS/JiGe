@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Linq;using System.Runtime.InteropServices;using System.Drawing.Drawing2D;
@@ -13,7 +13,7 @@ namespace JiGe {
   void AttachStarLive(bool hidden,bool game,bool dnd,Action visibility,Action gameToggle,Action dndToggle,Action refresh,Action open,Action restoreInput){
    Action<int> action=i=>{switch(i){case 0:CloseWhenReady();visibility();break;case 1:refresh();break;case 2:restoreInput();break;case 3:CloseWhenReady();open();break;}};
    if(context.Audio){
-    starAudio=new V74AudioPanel();starView=starAudio;
+    starAudio=new V74AudioPanel();starView=starAudio;starAudio.SetDeviceIconStyle(context.IconStyle);
     starAudio.Game.Active=game;starAudio.Dnd.Active=dnd;
     starAudio.LiveGame=()=>{CloseWhenReady();gameToggle();};starAudio.LiveDnd=()=>{dndToggle();};
     starAudio.LiveAction=action;starAudio.RequestMorphClose=CloseWhenReady;
@@ -25,7 +25,7 @@ namespace JiGe {
     starAudio.LiveOutMute=async ()=>{await CommitLevel(null,!mutedLevel);SyncStarAudio();};
     starAudio.LiveInMute=async ()=>{await CommitInputLevel(null,!inputMuted);SyncStarAudio();};
    }else{
-    starDevice=new V7Mini(context.Mouse?0:1,context.FullName??context.Name,context.InitialDpi??QuickDpiState.Empty("暂未读到 DPI"),-1);starView=starDevice;
+    starDevice=new V7Mini(context.Mouse?0:context.Controller?3:1,context.FullName??context.Name,context.InitialDpi??QuickDpiState.Empty("暂未读到 DPI"),-1);starView=starDevice;
     starDevice.GameOn=game;starDevice.Game.Active=game;starDevice.DndOn=dnd;starDevice.Dnd.Active=dnd;starDevice.WidgetHidden=hidden;
     starDevice.LiveDpi=async i=>{await CommitDpi(i);};starDevice.LiveAction=action;
     starDevice.LiveGame=()=>{CloseWhenReady();gameToggle();};starDevice.LiveDnd=()=>{dndToggle();};
@@ -39,7 +39,7 @@ namespace JiGe {
   internal void SyncStarDisconnected(){if(starDevice!=null&&!starDevice.IsDisposed){starDevice.SetState(false,-1,false);DedicatedVisualRevision++;}}void SyncStarDevice(){
    if(starDevice==null||starDevice.IsDisposed)return;
    int lv;if(!context.HasDisplayPercent||!Int32.TryParse(context.Level.TrimEnd('%'),out lv))lv=-1;
-   starDevice.WarningColors=context.WarningColors&&!context.Cached;starDevice.Model=context.FullName??context.Name;starDevice.SetState(true,lv,!context.Cached&&context.Charge=="充电中");
+   starDevice.SetDeviceIconStyle(context.IconStyle);starDevice.WarningColors=context.WarningColors&&!context.Cached;starDevice.Model=context.FullName??context.Name;starDevice.SetState(true,lv,!context.Cached&&context.Charge=="充电中");
   }
   void SyncStarAudio(){
    if(starAudio==null||starAudio.IsDisposed||starSyncing)return;

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -170,7 +170,7 @@ namespace JiGe {
                 lockItem.Checked=settings.Locked;
                 orderItem.Checked=settings.KeyboardFirst;
                 FillContextCard();
-                if(!SystemInformation.HighContrast) new WidgetMenuStyle(ui.WidgetTheme).Apply(menu);
+                if(!SystemInformation.HighContrast) new WidgetMenuStyle(ui.LayoutTheme).Apply(menu);
                 else menu.RenderMode=ToolStripRenderMode.System;
                 CheckOptions(scaleItem,ui.Scale);
                 CheckOptions(opacityItem,ui.Opacity);
@@ -196,7 +196,7 @@ namespace JiGe {
             MouseMove+=Hover;
             MouseEnter+=delegate {OpenDock();};
             MouseLeave+=delegate {
-                SetHover(null);
+                SetHover(null);GardenLeave();
                 gemSparkTracker.Leave(); if(GlassMotionEnabled){glassTracker.Leave(powerClock.Elapsed.TotalSeconds);if(glassTracker.NeedsFrame)uiFrames.Start();}
                 else glassTracker.Reset();
             };
@@ -207,7 +207,7 @@ namespace JiGe {
                 DockRelease(e);
                 ReleaseLuxuryTilt();
                 if(dragging){dragging=false;Capture=false;if(dragMoved){SyncDock(true);SaveSettings();Render();RaiseWidgetFromUser(true);RefreshSettledGlass();}}
-                CompleteMiniPress(click);
+                GardenFinishPress(e);CompleteMiniPress(click);
             };
             Shown+=delegate {
                 if (initialized) return;
@@ -263,8 +263,8 @@ namespace JiGe {
             return base.ProcessCmdKey(ref msg,keyData);
         }
         protected override void OnVisibleChanged(EventArgs e) {
-            base.OnVisibleChanged(e);
-            if(initialized && !Visible){AbortDedicatedPanel();ReleaseLuxuryTilt();glassTracker.Reset();}
+            base.OnVisibleChanged(e);if(!Visible&&gardenActionClock!=null)GardenStop();
+            if(initialized && !Visible){AbortDedicatedPanel();ReleaseLuxuryTilt();glassTracker.Reset();if(ui!=null&&ui.LayoutTheme==14){GardenRuntime.Release();GardenDockNative.Release();ResetDockDraw();dockBuffer.Dispose();gardenPresentBuffer.Dispose();desktopGlass.Attach(Handle,false);uiFrames.Stop();glassWatch.Stop();}}
             if(initialized && Visible && ui!=null)SetUiStyles();
         }
         readonly StarRocketInput starRocketInput=new StarRocketInput();
@@ -398,7 +398,7 @@ namespace JiGe {
                 Location=Position();
                 return;
             }
-            var hit=VisualTileHit(e.Location);
+            GardenHover(e);var hit=VisualTileHit(e.Location);
             SetHover(hit==null?null:hit.Device);
             if(GlassMotionEnabled) {
                 glassTracker.Move(new PointF(e.X/Zoom,e.Y/Zoom),new SizeF(width,height),powerClock.Elapsed.TotalSeconds);
@@ -1226,14 +1226,14 @@ namespace JiGe {
             fromTiles.Clear();
             foreach(var tile in leaving.Concat(tiles)) fromTiles[tile.Device.Id]=tile;
             var visible=OrderedTiles();
-            int cap=WidgetUiLayout.PageCapacity(ui.PageSize,ui.Layout,ui.Dense,Zoom,UiWorkingArea().Size,ui.ShowPercent,ui.ItemGap,ui.WidgetTheme);
+            int cap=WidgetUiLayout.PageCapacity(ui.PageSize,ui.Layout,ui.Dense,Zoom,UiWorkingArea().Size,ui.ShowPercent,ui.ItemGap,ui.LayoutTheme);
             uiPages=Math.Max(1,(visible.Count+cap-1)/cap);
             uiPage=Math.Min(uiPage,uiPages-1);
             tiles.Clear();
             tiles.AddRange(visible.Skip(uiPage*cap).Take(cap).Select((d,i)=>new WidgetTile { GlobalIndex=uiPage*cap+i,
                 Device=d,Reading=d.Last,Failures=d.Failures,Picture=UiThumbnail(d.Id),HitBottom=ui.ShowPercent?140:103
             }));
-            activeLayout=new WidgetUiLayout(tiles.Count,ui.Layout,ui.Dense,ui.ShowPercent,ui.ItemGap,ui.WidgetTheme);
+            activeLayout=new WidgetUiLayout(tiles.Count,ui.Layout,ui.Dense,ui.ShowPercent,ui.ItemGap,ui.LayoutTheme);
             foreach(var tile in tiles) {
                 tile.HitHalfWidth=Math.Min(51,activeLayout.Pitch/2f);
                 if(activeLayout.Rows>1) tile.HitBottom=Math.Min(tile.HitBottom,activeLayout.RowSpacing+9);
@@ -1256,7 +1256,7 @@ namespace JiGe {
             if (motion.IsRunning && layoutPump!=null) layoutPump.Start();
         }
         void Animate() {
-            float duration=ui.Motion==1?155:ui.Motion==3?460:360;
+            float duration=ui.LayoutTheme==14?(ui.Motion==1?560:ui.Motion==3?1040:880):(ui.Motion==1?155:ui.Motion==3?460:360);
             float t=MotionAllowed?Math.Min(1,(float)motion.Elapsed.TotalMilliseconds/duration):1;
             ApplyLayoutFrame(t);
             if(t>=1)FinishLayoutFrame();
@@ -1276,6 +1276,7 @@ namespace JiGe {
             panelAlpha=fromPanel+(targetPanel-fromPanel)*ease;
             WidgetVisualMotion.ApplyLayoutTiles(t,ease,tiles,leaving,fromTiles,activeLayout,fromWidth,fromHeight,targetWidth,targetHeight,width,height,animationPageDirection);
         }
+        readonly DockDib gardenPresentBuffer=new DockDib();
         void Render() {
             if (closing || !initialized || !Visible || GameVisualSuspended || DedicatedPanelActive) return;
             #if JIGE_VISUAL_PREVIEW
@@ -1283,14 +1284,22 @@ namespace JiGe {
 #endif
             SyncGlassWatch();desktopGlass.Attach(Handle,WantsGlassCapture);
             ApplyPowerFrames();
-            if(RenderDock()){gemSparkTracker.Reset();glassTracker.Reset();ClearVisualProjection();return;}
+            if(RenderDock()){gardenPresentBuffer.Dispose();gemSparkTracker.Reset();glassTracker.Reset();ClearVisualProjection();return;}
             if(!GlassMotionEnabled)glassTracker.Reset();
             if(!GlassMotionEnabled || ui.WidgetTheme!=10)gemSparkTracker.Reset();
             using(var image=RenderLayoutSurface((ui.BlurStrength==0 && ui.WidgetTheme!=3 && ui.WidgetTheme!=5)?null:desktopGlass.Frame,SystemInformation.HighContrast?Color.Empty:desktopGlass.Foreground,DeviceGlassInk)) {
                 CaptureVisualProjection();
                 var bounds=new Rectangle(Position(),image.Size);
                 if (Bounds!=bounds) Bounds=bounds;
-                WidgetArt.Present(Handle,image,bounds.Location,(byte)(255*panelAlpha));
+                if(ui.LayoutTheme==14){
+                    bool presented=false;
+                    try{
+                        var reuse=gardenPresentBuffer.Ensure(image.Width,image.Height);
+                        using(var g=Graphics.FromImage(reuse)){g.CompositingMode=System.Drawing.Drawing2D.CompositingMode.SourceCopy;g.DrawImageUnscaled(image,0,0);g.Flush(System.Drawing.Drawing2D.FlushIntention.Sync);}
+                        presented=gardenPresentBuffer.Present(Handle,bounds,false,(byte)(255*panelAlpha));
+                    }catch(System.ComponentModel.Win32Exception){gardenPresentBuffer.Dispose();}
+                    if(!presented)WidgetArt.Present(Handle,image,bounds.Location,(byte)(255*panelAlpha));
+                }else WidgetArt.Present(Handle,image,bounds.Location,(byte)(255*panelAlpha));
                 // Candidate-only evidence: capture the exact real-device bitmap passed to the layered window.
                 if(candidateLiveCheck&&ui.WidgetTheme==13&&tiles.Count>0&&!motion.IsRunning&&(tiles.Count>candidateRenderedTiles||RealStarArt.Phase-candidateLastCapture>=2000)){
                     try{image.Save(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"actual-main-render.png"),System.Drawing.Imaging.ImageFormat.Png);candidateRenderedTiles=tiles.Count;candidateLastCapture=RealStarArt.Phase;}catch{}
@@ -1304,7 +1313,7 @@ return WidgetArt.Render(width,height,Zoom,ui.Opacity,leaving.Concat(tiles),empty
                 tapScale,tapAngle,0,tiles.Count==0 && emptyAlpha<0.15f,
                 backdrop,tappedTile,tapProgress,
                 foreground:ink,tiltFrame:LuxuryTiltFrame(),
-                glassMotion:glass.Direction,glassEnergy:glass.Energy,glassPointer:glass.Pointer,gemSpark:gemSparkTracker.Frame(powerClock.Elapsed.TotalSeconds),deviceForeground:deviceInk,cacheLuxuryShell:!motion.IsRunning,motionOrnaments:layoutOrnamentFrame);
+                glassMotion:glass.Direction,glassEnergy:glass.Energy,glassPointer:glass.Pointer,gemSpark:gemSparkTracker.Frame(powerClock.Elapsed.TotalSeconds),deviceForeground:deviceInk,cacheLuxuryShell:!motion.IsRunning,motionOrnaments:layoutOrnamentFrame,gardenFrame:GardenCurrent());
         }
         [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="GetDC")] static extern IntPtr CaptureScreenDC(IntPtr h);
         [System.Runtime.InteropServices.DllImport("user32.dll",EntryPoint="ReleaseDC")] static extern int ReleaseScreenDC(IntPtr h,IntPtr dc);

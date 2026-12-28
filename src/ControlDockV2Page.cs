@@ -26,7 +26,7 @@ namespace JiGe {
         int RenderDockSettings(int y,WidgetUiPreferences settings) {
             var card=Card(y,625);
             CardText(card,"边缘隐藏","贴边收起，悬停或点击展开；通用样式全主题共享，专属样式单独记忆。");
-            string[] modeNames={"光痕","双环","微点","低电优先","完整贴边","黑框收纳"};
+            string[] modeNames={"光痕","双环","微点","低电优先","完整贴边","黑框收纳","Kitty 探头","Kitty 趴边","彩虹"};
             // Device identity comes from the same snapshot as the widget, even
             // when a connected receiver's battery percentage is unverified.
             var known=Snapshot().Where(d=>d!=null && !String.IsNullOrEmpty(d.Id) && !prefs.Hidden(d.Id))
@@ -112,7 +112,7 @@ namespace JiGe {
                 button.Padding=new Padding(P(4),P(60),P(4),P(4));
                 button.ExtraPaint=delegate(Graphics g) {
                     var opts=WidgetUiPreferences.Decode(settings.Encode());opts.SetEffectiveDockStyle(mode);
-                    if(mode>3&&!WidgetUiPreferences.HasSpecialDockStyles(opts.WidgetTheme))return;
+                    if(mode>=6?opts.LayoutTheme!=14:mode>3&&!WidgetUiPreferences.HasSpecialDockStyles(opts.WidgetTheme))return;
                     var viewport=Rectangle.FromLTRB(P(8),P(5),Math.Max(P(9),button.ClientSize.Width-P(8)),Math.Max(P(6),button.ClientSize.Height-P(25)));
                     PaintCachedPreview(g,button.ClientSize,"dock-thumb|"+sampleKey+"|"+String.Join("|",opts.Encode()),gg=>new ControlDockPreview(opts,samplePool,DockSide.Right,false).DrawThumbnail(gg,viewport));
                 };
@@ -121,9 +121,9 @@ namespace JiGe {
             }
             Action fit=delegate {
                 int span=Math.Max(P(240),card.ClientSize.Width-P(39));
-                int countModes=WidgetUiPreferences.HasSpecialDockStyles(settings.WidgetTheme)?6:4;
+                bool garden=settings.LayoutTheme==14;int countModes=garden?3:WidgetUiPreferences.HasSpecialDockStyles(settings.WidgetTheme)?6:4;
                 int step=span/countModes;
-                for(int i=0;i<buttons.Length;i++){buttons[i].Visible=i<countModes;if(i<countModes){buttons[i].Left=P(18)+step*i;buttons[i].Width=Math.Max(P(50),step-P(6));}}
+                for(int i=0;i<buttons.Length;i++){bool visible=garden?i>=6:i<countModes;buttons[i].Visible=visible;if(visible){buttons[i].Left=P(18)+step*(garden?i-6:i);buttons[i].Width=Math.Max(P(50),step-P(6));}}
                 canvas.Width=span;
             };
             card.Resize+=delegate {fit();};fit();

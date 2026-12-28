@@ -1183,6 +1183,29 @@ def scoped_poll(provider, inventory, physical_id, device_pack=EMPTY_PACK):
         hidlist.enumerate, hidlist.interface_paths = original, paths
 
 
+def _confirmed_empty_system_reader(provider, statuses):
+    """Conservative proof of no live state, not simply an empty result."""
+    if statuses:
+        return False
+    name = provider.name
+    if name == "bluetooth":
+        # Bluetooth poll raises on unparseable/failed discovery and retains
+        # existing icons through its normal grace period.
+        return (not getattr(provider, "_query_timed_out", True)
+                and not getattr(provider, "_shown", None))
+    diagnostics = getattr(provider, "diagnostics", None)
+    lines = diagnostics() if callable(diagnostics) else None
+    if name == "airpods_ble":
+        # No connected device is different from a paired device awaiting an
+        # advertisement or a failed scan. Preserve the latter's backoff/cache.
+        return lines == ["no connected Apple audio device"]
+    if name == "phone_link":
+        return lines == ["no connected Phone Link card"]
+    if name == "xinput":
+        return getattr(provider, "_functions", None) is not None and lines == []
+    return False
+
+
 def reader_child():
     from isolation import MAX_LINE, wire_encode, wire_decode
     from providers import hidlist
@@ -1285,6 +1308,8 @@ def reader_child():
                     candidates = recognized_candidate_count(name, command.get("inventory", []), device_pack)
                 response = {"statuses": [asdict(s) for s in statuses[:MAX_DEVICES]], "checkedAtUtc": utcnow(),
                             "candidateCount": candidates}
+                if name in SYSTEM_PROVIDERS:
+                    response["idleSafe"] = _confirmed_empty_system_reader(provider, statuses)
                 if name == "razer":
                     response["failureCode"] = provider.failure_code()
                 if name in READER_DIAGNOSTICS:
@@ -1567,6 +1592,10 @@ class BatteryEngine:
         self._bluetooth_empty_polls = 0
         self._bluetooth_paths = None
         self._bluetooth_slot = None
+        # Consecutive complete polls with no evidence of devices on a non-topology
+        # worker. The manager and all live reader instances are kept resident.
+        self._empty_slot_rounds = {}
+        self._empty_reader_evidence = set()
         self._wakeup = threading.Event()
         self.children = [(process_factory or ReaderProcess)(), (process_factory or ReaderProcess)()]
         self._event_wakeup = all(hasattr(child, "attach_wakeup") for child in self.children)
@@ -1580,8 +1609,53 @@ class BatteryEngine:
 
     def close(self):
         self._bluetooth_slot = None
+        self._empty_slot_rounds.clear()
+        self._empty_reader_evidence.clear()
         for child in self.children:
             child.close()
+
+    def _park_unused_reader(self, result):
+        """Release only a fully empty, completed secondary worker.
+
+        Keep topology discovery, live/cached devices, pending Bluetooth,
+        deferred/failed readers, DPI and physical-device state. A clean empty
+        worker is restarted by ReaderProcess.start on the next normal poll;
+        no polling interval, provider, command or device reading is disabled.
+        """
+        if self.read_dpi or self.package_smoke or self._direct or self._deferred or result.get("errors"):
+            self._empty_slot_rounds.clear()
+            return
+        if "topology" not in self._affinity:
+            self._empty_slot_rounds.clear()
+            return
+        for slot, child in enumerate(self.children):
+            keys = [key for key, owner in self._affinity.items() if owner == slot]
+            # Topology is stateful (including HID inventory and stalled-device
+            # cooldowns). Keep its process even if all of its queries are empty.
+            eligible = bool(keys) and slot != self._bluetooth_slot and not any(
+                key.startswith("topology") for key in keys)
+            eligible = eligible and not getattr(child, "quarantined", False) and getattr(child, "pending", None) is None
+            # A disappeared or unsupported physical reader can still own
+            # protocol grace/notification state. Limit parking to whole-system
+            # providers with explicit evidence of no candidate at all.
+            for key in keys:
+                health = self.health.get(key, {})
+                if (key not in SYSTEM_PROVIDERS or key not in self._empty_reader_evidence
+                        or health.get("state") != "no_devices"
+                        or health.get("reason") != "no_device"
+                        or health.get("deviceCount") != 0 or self.by_provider.get(key)
+                        or key in self.failures or key in self.retry_after
+                        or any(row.get("provider") == key for row in self.previous.values())):
+                    eligible = False
+                    break
+            # Require two successful full idle rounds, not a transient miss.
+            if not eligible:
+                self._empty_slot_rounds.pop(slot, None)
+                continue
+            rounds = min(2, self._empty_slot_rounds.get(slot, 0) + 1)
+            self._empty_slot_rounds[slot] = rounds
+            if rounds >= 2 and getattr(child, "process", None) is not None:
+                child.close()
 
     def _provider_vids(self, name):
         vids = PROVIDER_VIDS.get(name, ())
@@ -1860,7 +1934,11 @@ class BatteryEngine:
                 "probeFamilies": self.probe_families,
                 "familyMemory": dict(self.family_memory) if complete else None}
 
-    def _accept(self, reader_key, name, statuses, now, physical="", candidate_count=0, diagnostics=(), failure_code=""):
+    def _accept(self, reader_key, name, statuses, now, physical="", candidate_count=0, diagnostics=(), failure_code="", idle_safe=False):
+        if not physical and name in SYSTEM_PROVIDERS and idle_safe is True and not statuses:
+            self._empty_reader_evidence.add(reader_key)
+        else:
+            self._empty_reader_evidence.discard(reader_key)
         group = {}
         for key in self.by_provider.get(reader_key, {}):
             self.dpi_targets.pop(key, None)
@@ -1944,6 +2022,7 @@ class BatteryEngine:
             self.idle_until[reader_key] = time.monotonic() + step
 
     def _failure(self, reader_key, name, code):
+        self._empty_reader_evidence.discard(reader_key)
         for key, value in self.by_provider.get(reader_key, {}).items():
             self.by_provider[reader_key][key] = historical(value)
             self.dpi_targets.pop(key, None)
@@ -2023,7 +2102,7 @@ class BatteryEngine:
             self._accept("bluetooth", "bluetooth", statuses,
                          valid_time(result.get("checkedAtUtc")) or utcnow(),
                          candidate_count=max(0, min(512, int(result.get("candidateCount", 0)))),
-                         diagnostics=result.get("diagnostics", ()))
+                         diagnostics=result.get("diagnostics", ()), idle_safe=result.get("idleSafe") is True)
         except (IsolationError, TypeError, ValueError, AttributeError, OverflowError) as error:
             self._bluetooth_slot = None
             self._failure("bluetooth", "bluetooth", error.code if isinstance(error, IsolationError) else "invalid_response")
@@ -2218,6 +2297,10 @@ class BatteryEngine:
                     and not result.get("errors")
                     and all(h.get("state") in ("no_devices", "unsupported") for h in self.health.values())):
                 self.close()
+            elif park_empty_readers and device_id is None and physical_id is None:
+                self._park_unused_reader(result)
+            else:
+                self._empty_slot_rounds.clear()
             return result
         except Exception:
             self._failure("manager", "manager", "read_failed")
@@ -2565,7 +2648,7 @@ class BatteryEngine:
                         self._accept(reader_key, name, statuses, valid_time(result.get("checkedAtUtc")) or utcnow(), physical,
                                      candidate_count=max(0, min(512, int(result.get("candidateCount", 0)))),
                                      diagnostics=result.get("diagnostics", ()),
-                                     failure_code=result.get("failureCode", ""))
+                                     failure_code=result.get("failureCode", ""), idle_safe=result.get("idleSafe") is True)
                 except (IsolationError, TypeError, ValueError, AttributeError, OverflowError) as error:
                     if slot in running_since:
                         finish_slot(slot)
@@ -2846,7 +2929,7 @@ class BatteryEngine:
                         self._accept(reader_key, name, statuses, valid_time(result.get("checkedAtUtc")) or utcnow(), physical,
                                      candidate_count=max(0, min(512, int(result.get("candidateCount", 0)))),
                                      diagnostics=result.get("diagnostics", ()),
-                                     failure_code=result.get("failureCode", ""))
+                                     failure_code=result.get("failureCode", ""), idle_safe=result.get("idleSafe") is True)
                     except (IsolationError, TypeError, ValueError, AttributeError, OverflowError) as error:
                         active.pop(child_slot, None)
                         code = error.code if isinstance(error, IsolationError) else "invalid_response"

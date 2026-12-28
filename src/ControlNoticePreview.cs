@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -14,7 +14,7 @@ namespace JiGe {
         // V4 is a pure material/geometry renderer. This surface owns only a
         // synthetic desktop and synthetic device labels, never an alarm engine.
         internal sealed class NoticeReviewScene:IDisposable {
-            readonly Bitmap background,dock;
+            readonly Bitmap background,dock,gardenCard;
             readonly WidgetUiPreferences ui; readonly bool dark;
             readonly DockV2Device[] page,selected;
             readonly RectangleF final,dockRect;
@@ -40,11 +40,14 @@ namespace JiGe {
                 // Synthetic identities deliberately cannot match a real user's saved
                 // priority IDs; the actual same mode/count fallback fills slots.
                 selected=DockV2.Select(page,mode,ui.DockCount,ui.DockPins,null);
-                var size=DockV2.ClosedSize(mode,selected.Length,DockSide.Right,theme);
+                bool garden=GardenLowBatterySkin.Applies(ui);
+                if(garden)gardenCard=GardenLowBatterySkin.Card(ui,"mouse","无线鼠标",percent,this.severity);
+                var size=DockV2.ClosedSize(mode,selected.Length,DockSide.Right,garden?ui.LayoutTheme:theme);
                 var loc=new Rectangle(background.Width-(int)size.Width,(background.Height-(int)size.Height)/2,(int)size.Width,(int)size.Height);
                 dockRect=loc;dock=new Bitmap(loc.Width,loc.Height,PixelFormat.Format32bppPArgb);
                 using(var g=Graphics.FromImage(dock))using(var cropped=background.Clone(loc,PixelFormat.Format32bppPArgb)){
-                    if(theme==13)StarEdgePreview.DrawIntegrated(g,loc,1,mode,DockSide.Right,1,true,loc,loc,null,selected);
+                    if(garden){var l=new WidgetUiLayout(page.Length,ui.Layout,ui.Dense,ui.ShowPercent,ui.ItemGap,ui.LayoutTheme);GardenDockNative.Draw(g,size,1,ui,DockSide.Right,1,page,selected,new PointF[0],new SizeF(l.Width,l.PanelHeight),null);}
+                    else if(theme==13)StarEdgePreview.DrawIntegrated(g,loc,1,mode,DockSide.Right,1,true,loc,loc,null,selected);
                     else WidgetArt.DrawDockV2(g,size,1,ui,DockSide.Right,1,page,selected,null,1,cropped,foreground:dark?Color.White:Color.FromArgb(29,47,65));
                 }
                 // The original V4 right-edge peel remains unchanged; the end card uses
@@ -55,11 +58,11 @@ namespace JiGe {
             internal Bitmap Frame(float progress){
                 var frame=(Bitmap)background.Clone();try{using(var g=Graphics.FromImage(frame)){
                     g.SmoothingMode=SmoothingMode.AntiAlias;g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
-                    WidgetArt.DrawNoticeModeB(g,background,final,dockRect,selected,"notice-device",progress,ui,dark,"mouse","无线鼠标",percent,severity);
+                    WidgetArt.DrawNoticeModeB(g,background,final,dockRect,selected,"notice-device",progress,ui,dark,"mouse","无线鼠标",percent,severity,gardenCard);
                     g.DrawImageUnscaled(dock,(int)dockRect.X,(int)dockRect.Y);
                 }return frame;}catch{frame.Dispose();throw;}
             }
-            public void Dispose(){dock.Dispose();background.Dispose();}
+            public void Dispose(){dock.Dispose();background.Dispose();if(gardenCard!=null)gardenCard.Dispose();}
         }
         internal Action<int,byte[]> NoticeAudioFixture=null;
         internal sealed class NoticePreviewController:IDisposable {

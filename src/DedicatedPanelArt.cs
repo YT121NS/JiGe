@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -225,6 +225,49 @@ namespace JiGe {
                 g.TranslateTransform(-canvas.Left,-canvas.Top);
                 if(p.Shell==0&&p.Ring==0&&p.Press==0&&p.Others>=1){g.ResetTransform();g.CompositingMode=CompositingMode.SourceCopy;g.DrawImageUnscaled(source,entry.X-canvas.X,entry.Y-canvas.Y);return result;}
                 if(p.Shell>=1&&p.Ring>=1&&p.A0>=1&&p.A1>=1&&p.A2>=1&&p.A3>=1){g.ResetTransform();g.CompositingMode=CompositingMode.SourceCopy;g.DrawImageUnscaled(panel,target.X-canvas.X,target.Y-canvas.Y);return result;}
+                if(sourceTheme==14){
+                    float q=Math.Max(0,Math.Min(1,p.Shell)),r=Math.Max(0,Math.Min(1,p.Ring));
+                    var gardenShape=DedicatedPanelGeometry.Lerp(entry,target,q);gardenShape.Inflate(-5*p.Press,-3*p.Press);
+                    float srcA=1-DockV2.Smooth((q-.05f)/.47f),mat=DockV2.Smooth((q-.08f)/.58f);
+                    float z=Math.Min(gardenShape.Width/source.Width,gardenShape.Height/source.Height);
+                    var dst=new RectangleF(gardenShape.X+(gardenShape.Width-source.Width*z)/2,gardenShape.Y+(gardenShape.Height-source.Height*z)/2,source.Width*z,source.Height*z);
+                    using(var clip=Round(gardenShape,DedicatedPanelGeometry.Mix(36,24,q))){
+                        if(mat>0)using(var b=new LinearGradientBrush(gardenShape,Color.FromArgb((int)(255*mat),218,239,255),Color.FromArgb((int)(255*mat),197,226,250),LinearGradientMode.Vertical))g.FillPath(b,clip);
+                        if(q>.82f&&panelBackdrop!=null){var old=g.Save();g.SetClip(clip);
+                            var rr=new RectangleF(4,4,Math.Max(1,panel.Width-8),Math.Max(1,panel.Height-8));ImageAlpha(g,panelBackdrop,new RectangleF(gardenShape.X+rr.X,gardenShape.Y+rr.Y,rr.Width,rr.Height),rr,DockV2.Smooth((q-.82f)/.18f));g.Restore(old);}
+                    }
+                    ImageAlpha(g,shell,dst,new RectangleF(0,0,shell.Width,shell.Height),srcA);
+                    ImageAlpha(g,others,dst,new RectangleF(0,0,others.Width,others.Height),srcA*p.Others);
+                    using(var clip=Round(gardenShape,DedicatedPanelGeometry.Mix(36,24,q))){
+                        var old=g.Save();g.SetClip(clip);
+                        for(int i=0;i<sections.Length;i++){
+                            var rr=RectangleF.Intersect(sections[i],new RectangleF(3,3,panel.Width-6,panel.Height-6));
+                            if(rr.Width<=0||rr.Height<=0)continue;
+                            float a=p.Section(i)*(i==0?1:DockV2.Smooth((r-.72f)/.24f));
+                            if(i==0){
+                                float hh=Math.Min(rr.Height,Math.Max(1,headerRing.Y-target.Y-1.43f*targetRadius-rr.Y));
+                                var title=new RectangleF(rr.X,rr.Y,rr.Width,hh);
+                                ImageAlpha(g,panelWithoutRing??panel,new RectangleF(gardenShape.X+title.X,gardenShape.Y+title.Y,title.Width,title.Height),title,a);
+                                var detail=new RectangleF(rr.X,rr.Y+hh,rr.Width,rr.Height-hh);
+                                if(detail.Height>0)ImageAlpha(g,panelWithoutRing??panel,new RectangleF(gardenShape.X+detail.X,gardenShape.Y+detail.Y,detail.Width,detail.Height),detail,a*DockV2.Smooth((r-.64f)/.30f));
+                            }else ImageAlpha(g,panelWithoutRing??panel,new RectangleF(gardenShape.X+rr.X,gardenShape.Y+rr.Y,rr.Width,rr.Height),rr,a);
+                        }g.Restore(old);
+                    }
+                    PointF gardenCenter=DedicatedPanelGeometry.Lerp(originalRing,headerRing,r);
+                    float gardenRadius=DedicatedPanelGeometry.Mix(sourceRadius*(1-.15f*p.Press)+p.Rebound*sourceRadius/36f,targetRadius,r);
+                    gardenCenter.X=Math.Max(gardenShape.Left+gardenRadius+2,Math.Min(gardenCenter.X,gardenShape.Right-gardenRadius-2));gardenCenter.Y=Math.Max(gardenShape.Top+gardenRadius+2,Math.Min(gardenCenter.Y,gardenShape.Bottom-gardenRadius-2));
+                    if(selected!=null&&sourceRadius>0){
+                        float w=selected.Width*gardenRadius/sourceRadius,h=selected.Height*gardenRadius/sourceRadius;
+                        ImageAlpha(g,selected,new RectangleF(gardenCenter.X-w/2,gardenCenter.Y-h/2,w,h),new RectangleF(0,0,selected.Width,selected.Height),1-r);
+                    }
+                    if(nativeRing!=null&&targetRadius>0){
+                        float w=nativeRing.Width*gardenRadius/targetRadius,h=nativeRing.Height*gardenRadius/targetRadius;
+                        ImageAlpha(g,nativeRing,new RectangleF(gardenCenter.X-w/2,gardenCenter.Y-h/2,w,h),new RectangleF(0,0,nativeRing.Width,nativeRing.Height),r);
+                    }
+                    TransitionEndpoint.Crossfade(result,canvas.Size,panel,new Point(target.X-canvas.X,target.Y-canvas.Y),ToNative(p));
+                    TransitionEndpoint.Crossfade(result,canvas.Size,source,new Point(entry.X-canvas.X,entry.Y-canvas.Y),ToSource(p));
+                    return result;
+                }
                 if(sourceTheme==13){
                     float q=Math.Max(0,Math.Min(1,p.Shell));
                     g.SmoothingMode=SmoothingMode.None;g.InterpolationMode=InterpolationMode.NearestNeighbor;g.PixelOffsetMode=PixelOffsetMode.Half;

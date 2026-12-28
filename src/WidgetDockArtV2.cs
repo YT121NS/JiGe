@@ -42,10 +42,10 @@ namespace JiGe {
                 }
             }g.Restore(save);
         }
-        static void DrawDeviceGlyph(Graphics g,string kind,Image picture,PointF p,float scale,float a,WidgetUiPreferences ui,Color white,bool adaptive=false) {
+        static void DrawDeviceGlyph(Graphics g,string kind,Image picture,PointF p,float scale,float a,WidgetUiPreferences ui,Color white,bool adaptive=false,Color? cutOverride=null) {
             if(a<=0 || scale<=0)return;
             var state=g.Save();g.TranslateTransform(p.X,p.Y);g.ScaleTransform(scale,scale);
-            var ink=ThemeCatalog.GlyphInk(ui,white,adaptive);
+            var ink=cutOverride??ThemeCatalog.GlyphInk(ui,white,adaptive);
             bool outline=!adaptive && ui.WidgetTheme==1 && WidgetPalette.FrostText(ui)!=Color.White;
             if((kind=="audio"||kind=="headset")&&picture==null){DrawAudioGlyph(g,PointF.Empty,1,white,ui.IconStyle,a);}else if(picture!=null) {
                 float r=Math.Min(37f/picture.Width,31f/picture.Height);

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -14,8 +14,8 @@ namespace JiGe {
   static readonly System.Collections.Generic.Dictionary<string,Bitmap> cache=new System.Collections.Generic.Dictionary<string,Bitmap>();static readonly System.Collections.Generic.Dictionary<string,Bitmap> art=new System.Collections.Generic.Dictionary<string,Bitmap>();
   internal static Color C(int n){return ThemeCatalog.C(n);}
   internal static void F(Graphics g,Color c,int x,int y,int w,int h){if(w<=0||h<=0)return;using(var b=new SolidBrush(c))g.FillRectangle(b,x,y,w,h);}
-  internal static void T(Graphics g,string s,Color c,Rectangle r,float sz,bool bold=false,ContentAlignment a=ContentAlignment.MiddleLeft){var saved=g.Save();try{using(var transform=g.Transform){if(!transform.IsIdentity){var corners=new[]{new PointF(r.Left,r.Top),new PointF(r.Right,r.Bottom)};transform.TransformPoints(corners);float sy=(float)Math.Sqrt(transform.Elements[2]*transform.Elements[2]+transform.Elements[3]*transform.Elements[3]);sz*=Math.Max(.1f,sy);r=Rectangle.FromLTRB((int)Math.Round(corners[0].X),(int)Math.Round(corners[0].Y),(int)Math.Round(corners[1].X),(int)Math.Round(corners[1].Y));g.ResetTransform();}}using(var f=new Font("Microsoft YaHei UI",Math.Max(1,sz),bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel)){g.PixelOffsetMode=PixelOffsetMode.Default;
-   g.TextRenderingHint=System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
+  internal static void T(Graphics g,string s,Color c,Rectangle r,float sz,bool bold=false,ContentAlignment a=ContentAlignment.MiddleLeft,bool crisp=false){var saved=g.Save();try{using(var transform=g.Transform){if(!transform.IsIdentity){var corners=new[]{new PointF(r.Left,r.Top),new PointF(r.Right,r.Bottom)};transform.TransformPoints(corners);float sy=(float)Math.Sqrt(transform.Elements[2]*transform.Elements[2]+transform.Elements[3]*transform.Elements[3]);sz*=Math.Max(.1f,sy);r=Rectangle.FromLTRB((int)Math.Round(corners[0].X),(int)Math.Round(corners[0].Y),(int)Math.Round(corners[1].X),(int)Math.Round(corners[1].Y));g.ResetTransform();}}using(var f=new Font("Microsoft YaHei UI",Math.Max(1,sz),bold?FontStyle.Bold:FontStyle.Regular,GraphicsUnit.Pixel)){g.PixelOffsetMode=PixelOffsetMode.Default;
+   g.TextRenderingHint=crisp?System.Drawing.Text.TextRenderingHint.SingleBitPerPixelGridFit:System.Drawing.Text.TextRenderingHint.AntiAliasGridFit;
    using(var ink=new SolidBrush(c))using(var fmt=(StringFormat)StringFormat.GenericTypographic.Clone()){
     fmt.FormatFlags|=StringFormatFlags.NoWrap;fmt.Trimming=StringTrimming.EllipsisCharacter;
     fmt.Alignment=a==ContentAlignment.MiddleCenter?StringAlignment.Center:a==ContentAlignment.MiddleRight?StringAlignment.Far:StringAlignment.Near;
@@ -115,19 +115,19 @@ namespace JiGe {
    using(var inner=new GraphicsPath()){inner.AddPolygon(Outline(Rectangle.Inflate(frame,-3,-3),6));
     for(int y=0;y<h;y++)for(int x=0;x<w;x++){Color c=capture.GetPixel(x,y),b=reference.GetPixel(x,y);bool same=Math.Abs(c.R-b.R)<=2&&Math.Abs(c.G-b.G)<=2&&Math.Abs(c.B-b.B)<=2;
      bool f=(InsideStepPixel(frame,6,x,y)&&!InsideStepPixel(Rectangle.Inflate(frame,-3,-3),6,x,y)),cl=ImagePixel("cloud",cloud,x,y),divider=DividerPixel(w,h,x,y),inside=inner.IsVisible(x+.5f,y+.5f);
-     int a=255;if(same&&inside&&!f&&!cl&&!divider){a=216;stats.Background++;if(!stats.HasBackground&&x>45&&x<w-45&&y>57&&y<h-16){stats.HasBackground=true;stats.BackgroundPoint=new Point(x,y);}}
+     int a=255;if(same&&inside&&!f&&!cl&&!divider){a=236;stats.Background++;if(!stats.HasBackground&&x>45&&x<w-45&&y>57&&y<h-16){stats.HasBackground=true;stats.BackgroundPoint=new Point(x,y);}}
      else if(same&&!inside&&!f&&!cl&&!divider&&Math.Abs(c.R-15)<=2&&Math.Abs(c.G-9)<=2&&Math.Abs(c.B-40)<=2){a=0;stats.Outside++;}
      else {stats.Opaque++;if(f&&Math.Max(c.R,Math.Max(c.G,c.B))>170&&!stats.HasFrame){stats.HasFrame=true;stats.FramePoint=new Point(x,y);}if(!same&&x>115&&x<260&&y>65&&y<h-16&&c.R>220&&c.G>220&&c.B>220&&!stats.HasText){stats.HasText=true;stats.TextPoint=new Point(x,y);}}
-     result.SetPixel(x,y,Color.FromArgb(a,c.R,c.G,c.B));
+     result.SetPixel(x,y,a==236?Color.FromArgb(a,Math.Min(255,c.R+6),Math.Min(255,c.G+1),Math.Min(255,c.B+6)):Color.FromArgb(a,c.R,c.G,c.B));
     }
    }
    if(!stats.HasBackground||!stats.HasFrame||!stats.HasText)throw new Exception("alpha proof sample missing");
-   if(result.GetPixel(stats.BackgroundPoint.X,stats.BackgroundPoint.Y).A!=216||result.GetPixel(stats.FramePoint.X,stats.FramePoint.Y).A!=255||result.GetPixel(stats.TextPoint.X,stats.TextPoint.Y).A!=255)throw new Exception("alpha mask invariant failed");
+   if(result.GetPixel(stats.BackgroundPoint.X,stats.BackgroundPoint.Y).A!=236||result.GetPixel(stats.FramePoint.X,stats.FramePoint.Y).A!=255||result.GetPixel(stats.TextPoint.X,stats.TextPoint.Y).A!=255)throw new Exception("alpha mask invariant failed");
    return result;
   }
   sealed class AlphaFastSpec {internal byte[] Ref,Mode;internal int W,H;}
   static readonly System.Collections.Generic.Dictionary<string,AlphaFastSpec> afCache=new System.Collections.Generic.Dictionary<string,AlphaFastSpec>();
-  static byte[] Raster(Bitmap b){var r=new Rectangle(0,0,b.Width,b.Height);var bits=b.LockBits(r,ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);try{var arr=new byte[b.Width*b.Height*4];for(int y=0;y<b.Height;y++)Marshal.Copy(IntPtr.Add(bits.Scan0,y*bits.Stride),arr,y*b.Width*4,b.Width*4);return arr;}finally{b.UnlockBits(bits);}}
+  [ThreadStatic] static byte[] alphaScratch; static byte[] Raster(Bitmap b,bool transient=false){var r=new Rectangle(0,0,b.Width,b.Height);var bits=b.LockBits(r,ImageLockMode.ReadOnly,PixelFormat.Format32bppArgb);try{int length=checked(b.Width*b.Height*4);byte[] arr;if(transient&&length<=2097152){if(alphaScratch==null||alphaScratch.Length<length)alphaScratch=new byte[length];arr=alphaScratch;}else arr=new byte[length];for(int y=0;y<b.Height;y++)Marshal.Copy(IntPtr.Add(bits.Scan0,y*bits.Stride),arr,y*b.Width*4,b.Width*4);return arr;}finally{b.UnlockBits(bits);}}
 
   internal static void TrimStarCorners(byte[] pixels,byte[] mask,int w,int h,int top){
    // Preserve the dark cloud and inner bottom-right bevel; only remove exterior matte.
@@ -147,7 +147,7 @@ namespace JiGe {
    }
   }
   static AlphaFastSpec AlphaSpec(Size size){string key=size.Width+"x"+size.Height;AlphaFastSpec f;if(afCache.TryGetValue(key,out f))return f;int w=size.Width,h=size.Height,off=h<140?10:16;f=new AlphaFastSpec{W=w,H=h,Ref=Raster(Surface(size,false)),Mode=new byte[w*h]};var frame=new Rectangle(0,off,w,h-off);var cloud=new Rectangle(w-108,h-24,99,24);using(var inner=new GraphicsPath()){inner.AddPolygon(Outline(Rectangle.Inflate(frame,-3,-3),6));for(int y=0;y<h;y++)for(int x=0;x<w;x++){int i=y*w+x,j=i*4;bool protect=(InsideStepPixel(frame,6,x,y)&&!InsideStepPixel(Rectangle.Inflate(frame,-3,-3),6,x,y))||ImagePixel("cloud",cloud,x,y)||DividerPixel(w,h,x,y);bool inside=inner.IsVisible(x+.5f,y+.5f);if(!protect&&inside)f.Mode[i]=1;else if(!protect&&!inside&&Math.Abs(f.Ref[j+2]-15)<=2&&Math.Abs(f.Ref[j+1]-9)<=2&&Math.Abs(f.Ref[j]-40)<=2)f.Mode[i]=2;}}TrimStarCorners(f.Ref,f.Mode,w,h,off);afCache.Add(key,f);return f;}
-  internal static Bitmap AlphaPictureFast(Bitmap capture){var f=AlphaSpec(capture.Size);var z=Raster(capture);for(int i=0;i<f.Mode.Length;i++){int j=i*4;bool same=Math.Abs(z[j]-f.Ref[j])<=2&&Math.Abs(z[j+1]-f.Ref[j+1])<=2&&Math.Abs(z[j+2]-f.Ref[j+2])<=2;z[j+3]=same&&f.Mode[i]==1?(byte)216:same&&f.Mode[i]==2?(byte)0:(byte)255;}var b=new Bitmap(f.W,f.H,PixelFormat.Format32bppArgb);var d=b.LockBits(new Rectangle(0,0,f.W,f.H),ImageLockMode.WriteOnly,PixelFormat.Format32bppArgb);try{for(int y=0;y<f.H;y++)Marshal.Copy(z,y*f.W*4,IntPtr.Add(d.Scan0,y*d.Stride),f.W*4);}finally{b.UnlockBits(d);}return b;}
+  internal static Bitmap AlphaPictureFast(Bitmap capture){var f=AlphaSpec(capture.Size);var z=Raster(capture,true);for(int i=0;i<f.Mode.Length;i++){int j=i*4;bool same=Math.Abs(z[j]-f.Ref[j])<=2&&Math.Abs(z[j+1]-f.Ref[j+1])<=2&&Math.Abs(z[j+2]-f.Ref[j+2])<=2;z[j+3]=same&&f.Mode[i]==1?(byte)236:same&&f.Mode[i]==2?(byte)0:(byte)255;if(z[j+3]==236){z[j]=(byte)Math.Min(255,z[j]+6);z[j+1]=(byte)Math.Min(255,z[j+1]+1);z[j+2]=(byte)Math.Min(255,z[j+2]+6);}}var b=new Bitmap(f.W,f.H,PixelFormat.Format32bppArgb);var d=b.LockBits(new Rectangle(0,0,f.W,f.H),ImageLockMode.WriteOnly,PixelFormat.Format32bppArgb);try{for(int y=0;y<f.H;y++)Marshal.Copy(z,y*f.W*4,IntPtr.Add(d.Scan0,y*d.Stride),f.W*4);}finally{b.UnlockBits(d);}return b;}
   // Exact integer-pixel geometry of Outline(r,s), evaluated at (x+.5,y+.5).
   // No GDI hit-test call or per-pixel Bitmap.GetPixel in a cold mask build.
   internal static bool InsideStepPixel(Rectangle r,int s,int x,int y){
@@ -161,17 +161,28 @@ namespace JiGe {
     return a[(yy*bw+xx)*4+3]>=1;
   }
   static readonly System.Collections.Generic.Dictionary<string,AlphaFastSpec> miniAlphaCache=new System.Collections.Generic.Dictionary<string,AlphaFastSpec>();
+  static readonly System.Collections.Generic.LinkedList<string> miniMaskRecent=new System.Collections.Generic.LinkedList<string>();
+  static long miniMaskBytes;
+  static void TouchMiniMask(string key){miniMaskRecent.Remove(key);miniMaskRecent.AddLast(key);}
+  static void BoundMiniMasks(long incoming){
+    // Cache only reusable masks; keep current shape even when it alone exceeds the budget.
+    while(miniMaskRecent.Count>0&&(miniMaskRecent.Count>=6||miniMaskBytes+incoming>8388608)){
+      string oldest=miniMaskRecent.First.Value;miniMaskRecent.RemoveFirst();
+      var old=miniAlphaCache[oldest];miniMaskBytes-=old.Ref.LongLength+old.Mode.LongLength;miniAlphaCache.Remove(oldest);
+    }
+  }
   internal static Bitmap AlphaMini(Bitmap capture){
     int w=capture.Width,h=capture.Height;var z=Raster(capture);var rect=new Rectangle(0,0,w,h);string key=w+"x"+h;AlphaFastSpec mask;
-    if(!miniAlphaCache.TryGetValue(key,out mask)){
+    if(!miniAlphaCache.TryGetValue(key,out mask)){BoundMiniMasks((long)w*h*5);
       mask=new AlphaFastSpec{W=w,H=h,Ref=Raster(Surface(capture.Size,true)),Mode=new byte[w*h]};
       {
        var inner=Rectangle.Inflate(rect,-3,-3);
        for(int y=0;y<h;y++)for(int x=0;x<w;x++)
         mask.Mode[y*w+x]=(byte)(!InsideStepPixel(rect,5,x,y)?2:InsideStepPixel(inner,5,x,y)?1:0);
       }
-      miniAlphaCache[key]=mask;
+      miniAlphaCache[key]=mask;miniMaskBytes+=mask.Ref.LongLength+mask.Mode.LongLength;
     }
+    TouchMiniMask(key);
     for(int i=0;i<mask.Mode.Length;i++){int j=i*4;bool same=Math.Abs(z[j]-mask.Ref[j])<=2&&Math.Abs(z[j+1]-mask.Ref[j+1])<=2&&Math.Abs(z[j+2]-mask.Ref[j+2])<=2;z[j+3]=same&&mask.Mode[i]==1?(byte)216:mask.Mode[i]==2?(byte)0:(byte)255;}
     // The native scaled capture can round the bevel differently from its
     // cached mask. Trim the actual dark exterior on ALL FOUR sides; stop at
@@ -270,10 +281,42 @@ namespace JiGe {
  }
  sealed class StarButton:Button { protected override void OnPaintBackground(PaintEventArgs e){using(StarMiniScale.Begin(e.Graphics,this))StarSkin.Blit(e.Graphics,this);}
   bool hot,down,active;internal bool Flashing{get{return flash.Enabled;}}readonly System.Windows.Forms.Timer flash=new System.Windows.Forms.Timer{Interval=25};readonly Stopwatch flashClock=new Stopwatch();
-  internal Color Accent=StarSkin.Pink;internal string Small="";internal bool ActionIcon,ToggleRow,Bare;internal string ToggleGlyph="";
+  internal Color Accent=StarSkin.Pink;internal string Small="";internal bool ActionIcon,ToggleRow,Bare,Compact;internal string ToggleGlyph="";
   internal bool Active{get{return active;}set{active=value;Invalidate();}}
   internal StarButton(string label){Text=label;AccessibleName=label;FlatStyle=FlatStyle.Flat;FlatAppearance.BorderSize=0;SetStyle(ControlStyles.UserPaint|ControlStyles.OptimizedDoubleBuffer|ControlStyles.AllPaintingInWmPaint,true);TabStop=true;BackColor=StarSkin.Bg;ForeColor=StarSkin.Pale;
    flash.Tick+=delegate{if(flashClock.ElapsedMilliseconds>=220){flash.Stop();flashClock.Stop();}Invalidate();};Click+=delegate{if(Bare)return;flashClock.Restart();flash.Start();Invalidate();};
+  }
+  // Compact audio controls: device-pixel edge instead of fractional strokes.
+  static Rectangle PixelRect(Graphics g,Rectangle logical){
+   var points=new[]{new PointF(logical.Left,logical.Top),new PointF(logical.Right,logical.Bottom)};
+   using(var t=g.Transform)t.TransformPoints(points);
+   return Rectangle.FromLTRB((int)Math.Round(points[0].X),(int)Math.Round(points[0].Y),(int)Math.Round(points[1].X),(int)Math.Round(points[1].Y));
+  }
+  static void PixelSilhouette(Graphics g,Rectangle r,Color c,int corner){
+   if(r.Width<=0||r.Height<=0)return;int n=Math.Min(corner,Math.Min(r.Width,r.Height)/2);
+   for(int y=0;y<r.Height;y++){int dist=Math.Min(y,r.Height-1-y);int inset=dist>=n?0:n-dist;StarSkin.F(g,c,r.X+inset,r.Y+y,r.Width-2*inset,1);}
+  }
+  static void CompactFrame(Graphics g,Rectangle logical,Color surface,Color edge){
+   Rectangle r=PixelRect(g,logical);var s=g.Save();try{
+    g.ResetTransform();g.SmoothingMode=SmoothingMode.None;g.PixelOffsetMode=PixelOffsetMode.None;
+    PixelSilhouette(g,r,edge,4);r.Inflate(-1,-1);PixelSilhouette(g,r,surface,3);
+   }finally{g.Restore(s);}
+  }
+  static void PixelRoundedSilhouette(Graphics g,Rectangle r,Color c,int radius){
+   if(r.Width<=0||r.Height<=0)return;int n=Math.Min(radius,Math.Min(r.Width,r.Height)/2);
+   for(int y=0;y<r.Height;y++){int dist=Math.Min(y,r.Height-1-y),inset=0;
+    if(dist<n){double q=n-dist-.5;inset=Math.Max(0,(int)Math.Round(n-Math.Sqrt(n*n-q*q)));}
+    StarSkin.F(g,c,r.X+inset,r.Y+y,r.Width-2*inset,1);}
+  }
+  static void CompactSwitch(Graphics g,Rectangle logical,bool active){
+   Rectangle r=PixelRect(g,logical);var s=g.Save();try{
+    g.ResetTransform();g.SmoothingMode=SmoothingMode.None;g.PixelOffsetMode=PixelOffsetMode.None;
+    Color edge=active?StarSkin.C(0xf74edc):StarSkin.C(0x8262b1);
+    Color face=active?StarSkin.C(0xd21ead):StarSkin.C(0x5f4092);
+    r.Inflate(-2,-2);PixelRoundedSilhouette(g,r,edge,9);Rectangle fill=r;fill.Inflate(-1,-1);PixelRoundedSilhouette(g,fill,face,8);
+    int d=Math.Max(7,r.Height-5);int x=active?r.Right-3-d:r.Left+3;Rectangle knob=new Rectangle(x,r.Top+(r.Height-d)/2,d,d);
+    PixelRoundedSilhouette(g,knob,StarSkin.C(0xf5f6fa),d/2);
+   }finally{g.Restore(s);}
   }
   protected override void OnMouseEnter(EventArgs e){base.OnMouseEnter(e);hot=true;Invalidate();}
   protected override void OnMouseLeave(EventArgs e){base.OnMouseLeave(e);hot=down=false;Invalidate();}
@@ -281,16 +324,16 @@ namespace JiGe {
   protected override void OnMouseUp(MouseEventArgs e){base.OnMouseUp(e);down=false;Invalidate();}
   protected override void Dispose(bool d){if(d)flash.Dispose();base.Dispose(d);}
   protected override void OnPaint(PaintEventArgs e){var g=e.Graphics;using(StarMiniScale.Begin(g,this)){var logical=StarMiniScale.Size(this);int Width=logical.Width,Height=logical.Height;StarSkin.Blit(g,this);
-   if(Bare){StarSkin.T(g,Text,hot?StarSkin.Pink:StarSkin.Pale,new Rectangle(0,0,Width,Height),20,true,ContentAlignment.MiddleCenter);return;}
+   if(Bare){StarSkin.T(g,Text,hot?StarSkin.Pink:StarSkin.Pale,new Rectangle(0,0,Width,Height),Compact?16:20,true,ContentAlignment.MiddleCenter);return;}
    if(ToggleRow){
     for(int x=3;x<Width-3;x+=5)StarSkin.F(g,StarSkin.C(0xa75fd3),x,Height-1,2,1);
-    string icon=ToggleGlyph=="game"?"game":"bell";StarSkin.AssetFit(g,icon,new Rectangle(5,(Height-26)/2,30,26));StarSkin.T(g,Text,StarSkin.Pale,new Rectangle(42,0,Width-110,Height-1),18,true);
-    StarSkin.Asset(g,active?"toggle-on":"toggle-off",new Rectangle(Width-59,(Height-28)/2,53,28));if(Flashing){int a=(int)(35*Math.Max(0,1-flashClock.ElapsedMilliseconds/220.0));using(var b=new SolidBrush(Color.FromArgb(a,StarSkin.Pink)))g.FillRectangle(b,0,0,Width-1,Height-2);}return;
+    string icon=ToggleGlyph=="game"?"game":"bell";StarSkin.AssetFit(g,icon,Compact?new Rectangle(5,(Height-22)/2,25,22):new Rectangle(5,(Height-26)/2,30,26));StarSkin.T(g,Text,StarSkin.Pale,Compact?new Rectangle(36,0,Width-96,Height-1):new Rectangle(42,0,Width-110,Height-1),Compact?14:18,true,ContentAlignment.MiddleLeft,Compact&&ToggleGlyph=="bell");
+    if(Compact)CompactSwitch(g,new Rectangle(Width-52,(Height-24)/2,46,24),active);else StarSkin.Asset(g,active?"toggle-on":"toggle-off",new Rectangle(Width-59,(Height-28)/2,53,28));if(Flashing){int a=(int)(35*Math.Max(0,1-flashClock.ElapsedMilliseconds/220.0));using(var b=new SolidBrush(Color.FromArgb(a,StarSkin.Pink)))g.FillRectangle(b,0,0,Width-1,Height-2);}return;
    }
-   Color surface=active?StarSkin.C(0x33204f):StarSkin.C(0x1c1536),edge=active?StarSkin.C(0xe786df):StarSkin.C(0x675586);if(!Enabled){surface=StarSkin.C(0x1b152c);edge=StarSkin.C(0x423650);}StarSkin.Box(g,new Rectangle(2,2,Width-5,Height-5),surface,edge,3);StarSkin.F(g,active?StarSkin.C(0xd492dc):StarSkin.C(0x8a72a8),10,3,Width-20,1);if(active)StarSkin.F(g,StarSkin.Cyan,Width/2-9,Height-5,18,1);
+   Color surface=active?StarSkin.C(0x33204f):StarSkin.C(0x1c1536),edge=active?StarSkin.C(0xe786df):StarSkin.C(0x675586);if(!Enabled){surface=StarSkin.C(0x1b152c);edge=StarSkin.C(0x423650);}if(Compact)CompactFrame(g,new Rectangle(2,2,Width-5,Height-5),surface,edge);else {StarSkin.Box(g,new Rectangle(2,2,Width-5,Height-5),surface,edge,3);StarSkin.F(g,active?StarSkin.C(0xd492dc):StarSkin.C(0x8a72a8),10,3,Width-20,1);}if(active)StarSkin.F(g,StarSkin.Cyan,Width/2-9,Height-5,18,1);
    if(flash.Enabled||down||hot){float f=flash.Enabled?(float)(.11*Math.Max(0,1-flashClock.ElapsedMilliseconds/220.0)):down?.13f:.045f;using(var br=new SolidBrush(Color.FromArgb((int)(255*f),StarSkin.Pink)))g.FillRectangle(br,6,6,Width-12,Height-12);}
-   if(ActionIcon){if(Height<65){string icon=Text=="隐藏组件"?"action-hide":Text=="刷新电量"?"action-refresh":Text=="恢复鼠标"?"action-restore":"action-panel";StarSkin.AssetFit(g,icon,new Rectangle(Width/2-12,6,24,24));StarSkin.T(g,Text,StarSkin.Pale,new Rectangle(1,Height-23,Width-2,20),14,false,ContentAlignment.MiddleCenter);}else{StarSkin.ActionGlyph(g,Text,Width/2-15,9,StarSkin.Pale);StarSkin.T(g,Text,StarSkin.Pale,new Rectangle(1,Height-29,Width-2,23),14,false,ContentAlignment.MiddleCenter);}}
-   else StarSkin.T(g,Text,Enabled?StarSkin.Pale:StarSkin.C(0x8c79a2),new Rectangle(0,1,Width,Height-2),16,true,ContentAlignment.MiddleCenter);if(!Enabled){using(var b=new SolidBrush(Color.FromArgb(90,StarSkin.Bg)))g.FillRectangle(b,2,2,Width-4,Height-4);}
+   if(ActionIcon){if(Height<65){string icon=Text=="隐藏组件"?"action-hide":Text=="刷新电量"?"action-refresh":Text=="恢复鼠标"?"action-restore":"action-panel";StarSkin.AssetFit(g,icon,Compact?new Rectangle(Width/2-10,6,20,20):new Rectangle(Width/2-12,6,24,24));StarSkin.T(g,Text,StarSkin.Pale,Compact?new Rectangle(4,Height-22,Width-8,15):new Rectangle(1,Height-23,Width-2,20),Compact?11:14,false,ContentAlignment.MiddleCenter);}else{StarSkin.ActionGlyph(g,Text,Width/2-15,9,StarSkin.Pale);StarSkin.T(g,Text,StarSkin.Pale,new Rectangle(1,Height-29,Width-2,23),14,false,ContentAlignment.MiddleCenter);}}
+   else StarSkin.T(g,Text,Enabled?StarSkin.Pale:StarSkin.C(0x8c79a2),new Rectangle(0,1,Width,Height-2),Compact?12:16,true,ContentAlignment.MiddleCenter);if(!Enabled){using(var b=new SolidBrush(Color.FromArgb(90,StarSkin.Bg)))g.FillRectangle(b,2,2,Width-4,Height-4);}
 
   }}
  }
@@ -516,11 +559,11 @@ namespace JiGe {
     g.Clear(StarSkin.C(0x140b2c));StarSkin.T(g,"星旅像素 · 真实原生逐像素 Alpha 验证",StarSkin.Pale,new Rectangle(18,9,860,30),24,true);
     StarSkin.T(g,"深色原生测试底图",StarSkin.Dim,new Rectangle(18,42,420,22),13,true);StarSkin.T(g,"浅色原生测试底图",StarSkin.Dim,new Rectangle(462,42,420,22),13,true);
     g.DrawImageUnscaled(d,18,67);g.DrawImageUnscaled(l,462,67);
-    StarSkin.T(g,"紫色内底 Alpha=216/255（84.7%） · 同一前景位 255/255 · 边框位 255/255",StarSkin.Pale,new Rectangle(18,294,864,24),14,true);
+    StarSkin.T(g,"紫色内底 Alpha=236/255（92.5%） · 同一前景位 255/255 · 边框位 255/255",StarSkin.Pale,new Rectangle(18,294,864,24),14,true);
     StarSkin.T(g,"原生 UpdateLayeredWindow 成功；同一原生 ARGB 缓冲对两种测试底图合成，非用户桌面/DWM截图。",StarSkin.Dim,new Rectangle(18,323,864,24),12);
     string suffix=numbers?"percent":"hidden";
     Save(result,dir,"01-V5-alpha-proof-"+suffix+".png");Save(d,dir,"01-V5-alpha-dark-"+suffix+".png");Save(l,dir,"01-V5-alpha-light-"+suffix+".png");
-    File.AppendAllText(Path.Combine(dir,"alpha-proof.log"),suffix+" native layered Present PASS; interior alpha=216, bg dark RGB="+Col(dBg)+",light RGB="+Col(lBg)+"; text alpha=255, dark="+Col(dFg)+",light="+Col(lFg)+"; frame alpha=255,dark="+Col(dFrame)+",light="+Col(lFrame)+"; pixel counts alpha216="+st.Background+",alpha255="+st.Opaque+",alpha0="+st.Outside+"; native control raster+exact same ARGB source composed against 2 native test background screenshots, not DWM visual capture.\r\n",Encoding.UTF8);
+    File.AppendAllText(Path.Combine(dir,"alpha-proof.log"),suffix+" native layered Present PASS; interior alpha=236, bg dark RGB="+Col(dBg)+",light RGB="+Col(lBg)+"; text alpha=255, dark="+Col(dFg)+",light="+Col(lFg)+"; frame alpha=255,dark="+Col(dFrame)+",light="+Col(lFrame)+"; pixel counts alpha236="+st.Background+",alpha255="+st.Opaque+",alpha0="+st.Outside+"; native control raster+exact same ARGB source composed against 2 native test background screenshots, not DWM visual capture.\r\n",Encoding.UTF8);
    }
   }
   [STAThread]static int Main(string[] args){try{
@@ -541,7 +584,7 @@ namespace JiGe {
      }}
     }
     layer.Close();dark.Close();light.Close();m.Close();w.Close();
-   }StarSkin.DisposeFrames();File.WriteAllText(Path.Combine(dir,"fixture-static.log"),"PASS native per-pixel UpdateLayeredWindow using original DockDib; purple background alpha216, white foreground and border alpha255, transparent corners; same source ARGB composited on two native test backgrounds; 8 native state captures, matching gray outlined rounded pixel capsule/dashes; scaled consistent dividers; no global control opacity; actual desktop and real devices/settings not accessed; mini accepted unchanged; "+s,Encoding.UTF8);return 0;
+   }StarSkin.DisposeFrames();File.WriteAllText(Path.Combine(dir,"fixture-static.log"),"PASS native per-pixel UpdateLayeredWindow using original DockDib; purple background alpha236, white foreground and border alpha255, transparent corners; same source ARGB composited on two native test backgrounds; 8 native state captures, matching gray outlined rounded pixel capsule/dashes; scaled consistent dividers; no global control opacity; actual desktop and real devices/settings not accessed; mini accepted unchanged; "+s,Encoding.UTF8);return 0;
   }catch(Exception e){File.WriteAllText(Path.Combine(args[0],"fixture-static.log"),e.ToString(),Encoding.UTF8);return 1;}}
  }
 
@@ -577,6 +620,9 @@ namespace JiGe {
  }
 
 }
+
+
+
 
 
 

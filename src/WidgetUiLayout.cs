@@ -6,11 +6,19 @@ namespace JiGe {
         internal const float Height=160f, RowPitch=128f;
         internal const int MaxPageDevices=6,MaxManagedDevices=12;
         internal readonly int Count, Columns, Rows;
-        internal readonly bool SingleLuxury,Star;
+        internal readonly bool SingleLuxury,Star,Garden;
+        internal static float GardenCompactHeight(float width){return width*2f/3f-Math.Max(16f,Math.Min(36f,(width-210f)*.1f+16f));}
+        internal readonly float GardenContentScale;
         internal readonly int[] RowCounts;
         internal readonly float Width, PanelHeight, Pitch, RowSpacing, DecorativeLane;
         internal WidgetUiLayout(int count,int mode,bool dense,bool showPercent=true,int gap=8,int theme=0) {
-            Count=Math.Max(0,Math.Min(12,count));Star=theme==13;
+            Count=Math.Max(0,Math.Min(theme==14?4:12,count));Star=theme==13;
+            if(theme==14){
+                int n=Math.Max(1,Math.Min(4,Count));Columns=Count;Rows=Count==0?0:1;RowCounts=Count==0?new int[0]:new[]{Count};
+                GardenContentScale=1f;Width=new[]{210f,276f,348f,414f}[n-1];PanelHeight=showPercent?Width*2f/3f:GardenCompactHeight(Width);
+                Pitch=new[]{89f,91f,90f,80f}[n-1]*GardenContentScale;RowSpacing=128*GardenContentScale;DecorativeLane=0;SingleLuxury=false;
+                Garden=true;return;
+            }
             SingleLuxury=Count==1&&ThemeCatalog.Luxury(theme);
             float adjustment=Math.Max(0,Math.Min(24,gap))-8;
             Pitch=Star?75:(dense?94:104)+adjustment;
@@ -38,11 +46,12 @@ namespace JiGe {
         }
         internal PointF At(int i) {
             if(i<0 || i>=Count) throw new ArgumentOutOfRangeException("i");
+            if(Garden){float cy=new[]{77f,102f,128f,155f}[Math.Max(1,Math.Min(4,Count))-1];return new PointF(Width/2+(i-(Count-1)/2f)*Pitch,cy*GardenContentScale-60);}
             int row=i/Columns;
             if(Star){int k=RowCounts[row];int center=108+(int)Math.Round((Width-108-14)*(i%Columns+.5)/k)+7; if(Columns>=3&&k==Columns)center=(int)(148+Pitch*(i%Columns));return new PointF(center,row*RowSpacing);} return new PointF(18+(Columns-RowCounts[row])*Pitch/2+Pitch*(i%Columns+0.5f),row*RowSpacing+(SingleLuxury?17:0));
         }
         internal static int PageCapacity(int requested,int mode,bool dense,float zoom,Size canvas,bool showPercent=true,int gap=8,int theme=0) {
-            int limit=Math.Max(1,Math.Min(theme==13?4:MaxPageDevices,requested));
+            int limit=Math.Max(1,Math.Min((theme==13||theme==14)?4:MaxPageDevices,requested));
             while(limit>1) {
                 var layout=new WidgetUiLayout(limit,mode,dense,showPercent,gap,theme);
                 if (layout.Width*zoom<=canvas.Width && layout.PanelHeight*zoom<=canvas.Height) break;

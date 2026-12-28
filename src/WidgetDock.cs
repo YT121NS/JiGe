@@ -1,4 +1,4 @@
-﻿using System.IO;
+using System.IO;
 using System;
 using System.Drawing;
 using System.Linq;
@@ -66,6 +66,12 @@ namespace JiGe {
             };
         }
         void RebuildDockChoices(bool special){
+            if(ui.LayoutTheme==14){
+                if(dockChoice.DropDownItems.Count==3)return;
+                var previous=dockChoice.DropDownItems.Cast<ToolStripItem>().ToArray();dockChoice.DropDownItems.Clear();foreach(var item in previous)item.Dispose();
+                for(int i=6;i<=8;i++)AddOption(dockChoice,DockV2.StyleName(i),i,n=>{var live=WidgetUiPreferences.Load();live.SetEffectiveDockStyle(n);if(live.Save())LoadWidgetUi(true);});
+                return;
+            }
             int count=special?6:4;if(dockChoice.DropDownItems.Count==count){if(count==6&&ui.WidgetTheme==13){dockChoice.DropDownItems[4].Text="星环专属";dockChoice.DropDownItems[5].Text="火箭·星门跃迁";}else if(count==6){dockChoice.DropDownItems[4].Text=DockV2.StyleName(4);dockChoice.DropDownItems[5].Text=DockV2.StyleName(5);}return;}
             var old=dockChoice.DropDownItems.Cast<ToolStripItem>().ToArray();
             dockChoice.DropDownItems.Clear();foreach(var item in old)item.Dispose();
@@ -147,15 +153,16 @@ namespace JiGe {
             if(reversing) {
                 dockMotion.Tick(now,maxAdvance);
                 var pool=DockPool();var choice=DockV2.Select(pool,ui.EffectiveDockStyle,ui.DockCount,ui.EffectiveDockStyle==3?new[]{ui.DockFocus}:ui.DockPins,dockDCurrent==null?null:dockDCurrent.Id);
-                var closed=DockV2.ClosedSize(ui.EffectiveDockStyle,choice.Length,dockSide,ui.WidgetTheme);
+                var closed=DockV2.ClosedSize(ui.EffectiveDockStyle,choice.Length,dockSide,ui.LayoutTheme);
                 var page=tiles.Select(t=>pool.FirstOrDefault(d=>d.Id==t.Device.Id)).Where(d=>d!=null).ToArray();
                 var layout=page.Select(d=>{var tile=tiles.First(x=>x.Device.Id==d.Id);return new PointF(tile.X-width/2,tile.Y+60-height/2);}).ToArray();
-                var baseline=DockV2.TransitSize(new SizeF(width,height),closed,dockMotion.Q,0,open,ui.Motion,ui.EffectiveDockStyle,ui.WidgetTheme,dockSide,page,choice,layout);
+                var baseline=DockV2.TransitSize(new SizeF(width,height),closed,dockMotion.Q,0,open,ui.Motion,ui.EffectiveDockStyle,ui.LayoutTheme,dockSide,page,choice,layout);
                 correctionW=lastDockSize.Width-baseline.Width;correctionH=lastDockSize.Height-baseline.Height;correctionAt=now;
             } else correctionW=correctionH=0;
             if(!reversing || dockOpenImage==null)CaptureDockOpenImage();
-            if(portal)now=dockClock.ElapsedMilliseconds; // Start the clock after any source snapshot work.
-            dockMotion.Reverse(open,now,MotionAllowed?ui.Motion:0,DockV2.Special(ui.EffectiveDockStyle,ui.WidgetTheme)?560:0,maxAdvance);
+            if(ui.LayoutTheme==14)GardenDockNative.PrepareTransition(ui);
+            if(portal||ui.LayoutTheme==14)now=dockClock.ElapsedMilliseconds; // Start the clock only after source snapshot and PNG preparation.
+            dockMotion.Reverse(open,now,MotionAllowed?ui.Motion:0,ui.LayoutTheme!=14&&DockV2.Special(ui.EffectiveDockStyle,ui.LayoutTheme)?560:0,maxAdvance);
             if(dockMotion.Running)dockPump.Start();
             if(open && !(ui.WidgetTheme==13&&ui.EffectiveDockStyle==5))PlaceDockOpen();
             dockCollapsed=dockMotion.Q>.99f && !dockMotion.Running;
@@ -186,10 +193,10 @@ namespace JiGe {
             if(dockMotion.Q>0 || dockMotion.Running && !dockMotion.Open) {
                 var hit=dockFrame.IsEmpty?Bounds:dockFrame;
                 bool near=DockV2.EdgeHoverArea(hit,dockScreen,dockSide,Zoom).Contains(Cursor.Position);
-                if(!near){bool was=nearSince>=0;nearSince=-1;if(was&&dockCollapsed&&DockV2.Special(ui.EffectiveDockStyle,ui.WidgetTheme))Render();}
+                if(!near){bool was=nearSince>=0;nearSince=-1;if(was&&dockCollapsed&&DockV2.Special(ui.EffectiveDockStyle,ui.LayoutTheme))Render();}
                 else if(ui.DockTrigger==0) {
                     if(nearSince<0)nearSince=now;
-                    if(dockCollapsed&&DockV2.Special(ui.EffectiveDockStyle,ui.WidgetTheme)&&now-nearSince<240)Render();
+                    if(dockCollapsed&&DockV2.Special(ui.EffectiveDockStyle,ui.LayoutTheme)&&now-nearSince<240)Render();
                     if(now-nearSince>=ui.DockApproach && !dockMotion.Open)DockMoveTo(true);
                 }
                 if(dockMotion.Running && dockMotion.Open && !near && !NormalDock().Contains(Cursor.Position)) {
@@ -253,7 +260,7 @@ namespace JiGe {
             if(!DockEligible()) {ResetDockDraw();return false;}
             SyncDock(true);
             if(dockSide==DockSide.None || (dockMotion.Q==0&&!dockMotion.Running)) {
-                ReleaseDockOpenImage();dockHitTargets=new MiniHitTarget[0];dockHitFrame=Rectangle.Empty;return false;
+                ReleaseDockOpenImage();if(ui.LayoutTheme==14)GardenDockNative.Release();dockHitTargets=new MiniHitTarget[0];dockHitFrame=Rectangle.Empty;return false;
             }
             var pool=DockPool(); if(pool.Length==0){ResetDockDraw();return false;}
             string oldId=dockDCurrent==null?null:dockDCurrent.Id;
@@ -266,7 +273,7 @@ namespace JiGe {
             float cross=dockDPrevious==null?1:DockV2.Smooth((now-swapSince)/180f);
             if(cross>=1)dockDPrevious=null;
             float q=dockMotion.Q,t=dockMotion.Phase;
-            var closed=DockV2.ClosedSize(ui.EffectiveDockStyle,chosen.Length,dockSide,ui.WidgetTheme);
+            var closed=DockV2.ClosedSize(ui.EffectiveDockStyle,chosen.Length,dockSide,ui.LayoutTheme);
 
             var page=tiles.Select(tile=>{
                 var d=pool.FirstOrDefault(x=>x.Id==tile.Device.Id);
@@ -277,12 +284,12 @@ namespace JiGe {
                 var tile=tiles.First(x=>x.Device.Id==d.Id);
                 return new PointF(tile.X-width/2,tile.Y+60-height/2);
             }).ToArray();
-            var size=DockV2.TransitSize(new SizeF(width,height),closed,q,t,dockMotion.Open,ui.Motion,ui.EffectiveDockStyle,ui.WidgetTheme,dockSide,page,chosen,layout);
+            var size=DockV2.TransitSize(new SizeF(width,height),closed,q,t,dockMotion.Open,ui.Motion,ui.EffectiveDockStyle,ui.LayoutTheme,dockSide,page,chosen,layout);
             float finish=DockV2.EndpointBlend(q);
             float correction=(1-DockV2.Smooth((now-correctionAt)/100f))*(1-finish);
             size.Width=Math.Max(2,size.Width+correctionW*correction);size.Height=Math.Max(2,size.Height+correctionH*correction);
             var before=normalDockBounds;
-            bool special=DockV2.Special(ui.EffectiveDockStyle,ui.WidgetTheme);
+            bool special=DockV2.Special(ui.EffectiveDockStyle,ui.LayoutTheme);
             lastDockSize=size;
             bool portal=ui.WidgetTheme==13&&ui.EffectiveDockStyle==5;
             if(portal){
@@ -319,7 +326,7 @@ namespace JiGe {
         }
         int candidateDockFrameNo;
         float SpecialDockPulse(){
-            if(!MotionAllowed||!DockV2.Special(ui.EffectiveDockStyle,ui.WidgetTheme))return 0;
+            if(!MotionAllowed||!DockV2.Special(ui.EffectiveDockStyle,ui.LayoutTheme))return 0;
             if(dockMotion.Open&&dockMotion.Running)return (float)Math.Sin(Math.PI*DockV2.Clamp(dockMotion.Phase/.34f));
             if(nearSince<0||!dockCollapsed)return 0;
             return (float)Math.Sin(Math.PI*DockV2.Clamp((dockClock.ElapsedMilliseconds-nearSince)/210f));
@@ -327,7 +334,7 @@ namespace JiGe {
         void DrawDockFrame(Graphics g,Rectangle frame,SizeF logical,float q,DockV2Device[] page,DockV2Device[] chosen,
                 float cross,PointF[] layout,float finish,Rectangle normal) {
             DrawDockComposition(g,frame,logical,Zoom,ui,dockSide,q,page,chosen,dockDPrevious,cross,layout,finish,normal,dockOpenImage,
-                ui.BlurStrength==0&&ui.WidgetTheme!=3&&ui.WidgetTheme!=5?null:desktopGlass.Frame,SystemInformation.HighContrast?Color.Empty:desktopGlass.Foreground,SpecialDockPulse(),new SizeF(width,height),uiPage,uiPages,feedback,DeviceGlassInk,ui.WidgetTheme==13?(Rectangle?)DockOrbit.PlaceLive(dockWork,dockScreen,dockPin,DockV2.ClosedSize(ui.EffectiveDockStyle,chosen.Length,dockSide,ui.WidgetTheme),dockSide,1,Zoom):null,dockMotion.Open);
+                ui.BlurStrength==0&&ui.WidgetTheme!=3&&ui.WidgetTheme!=5?null:desktopGlass.Frame,SystemInformation.HighContrast?Color.Empty:desktopGlass.Foreground,SpecialDockPulse(),new SizeF(width,height),uiPage,uiPages,feedback,DeviceGlassInk,ui.WidgetTheme==13?(Rectangle?)DockOrbit.PlaceLive(dockWork,dockScreen,dockPin,DockV2.ClosedSize(ui.EffectiveDockStyle,chosen.Length,dockSide,ui.LayoutTheme),dockSide,1,Zoom):null,dockMotion.Open);
         }
         // Shared by the real desktop widget and the hardware-free native acceptance host.
         // Tests present these exact bytes using the same DockDib, rather than redrawing a mock.
@@ -339,6 +346,12 @@ namespace JiGe {
             g.Restore(saved);
             if(ui.WidgetTheme==13){var cs=DockV2.ClosedSize(ui.EffectiveDockStyle,chosen.Length,side,13);var sr=starShut??new Rectangle(side==DockSide.Left?frame.Left:side==DockSide.Right?frame.Right-(int)Math.Round(cs.Width*zoom):frame.Left+(frame.Width-(int)Math.Round(cs.Width*zoom))/2,side==DockSide.Top?frame.Top:side==DockSide.Bottom?frame.Bottom-(int)Math.Round(cs.Height*zoom):frame.Top+(frame.Height-(int)Math.Round(cs.Height*zoom))/2,(int)Math.Round(cs.Width*zoom),(int)Math.Round(cs.Height*zoom));StarEdgePreview.DrawIntegrated(g,frame,zoom,ui.EffectiveDockStyle,side,q,opening,normal,sr,openImage,chosen);return;}
             float visual=DockV2.VisualProgress(q);
+            if(ui.LayoutTheme==14){
+                if(visual<=.000001f&&frame==normal&&openImage!=null&&openImage.Size==frame.Size){g.DrawImageUnscaled(openImage,0,0);return;}
+                if(exactOpenLogical.IsEmpty)exactOpenLogical=new SizeF(normal.Width/zoom,normal.Height/zoom);
+                GardenDockNative.Draw(g,logical,zoom,ui,side,visual,page,chosen,layout,exactOpenLogical,openImage);return;
+            }
+            GardenDockNative.Release();
             // The only static image is the one-to-one ordinary renderer after
             // the entire moving shape and its tile geometry have converged.
             if(visual<=.000001f&&frame==normal&&openImage!=null&&openImage.Size==frame.Size){

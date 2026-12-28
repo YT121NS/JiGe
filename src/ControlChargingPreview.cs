@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -15,7 +15,7 @@ namespace JiGe {
             int motion=ui.ChargeEffect?ui.Motion:0;
             ui.Motion=motion;ui.ShowPercent=true;
             ui.ChargeEffect=true;
-            var layout=new WidgetUiLayout(1,1,false,true,ui.ItemGap,ui.WidgetTheme);
+            var layout=new WidgetUiLayout(1,1,false,true,ui.ItemGap,ui.LayoutTheme);
             var d=new WidgetDevice("charge-style-preview","示例设备"){Kind="mouse"};
             var reading=new Reading("视觉演示"){Level="72%",Online="已响应",Charge="充电中"};
             var at=layout.At(0);
@@ -46,7 +46,7 @@ namespace JiGe {
             Action sync=delegate {
                 if(preview.IsDisposed)return;
                 timer.Stop();clock.Stop();elapsed=duration;play.Text="播放预览";
-                caption.Text=descriptions[appearance.ChargeEffect?appearance.Motion:0];
+                caption.Text=appearance.LayoutTheme==14?"原版一路花开 · 使用示例电量":descriptions[appearance.ChargeEffect?appearance.Motion:0];
                 preview.Invalidate();
             };
             preview.Paint+=delegate(object sender,PaintEventArgs e) {

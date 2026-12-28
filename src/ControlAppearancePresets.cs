@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
@@ -17,11 +17,13 @@ namespace JiGe {
             Id=id; Name=name; Official=official; Values=new Dictionary<string,int>(values,StringComparer.Ordinal);
         }
         internal WidgetUiPreferences ApplyTo(WidgetUiPreferences current) {
+            var applied=Values;int target;if(Values.TryGetValue("theme",out target)&&target!=13&&Values.ContainsKey("starIconStyle")){applied=new Dictionary<string,int>(Values);applied.Remove("starIconStyle");}
             var settings=WidgetUiPreferences.Decode(current.Encode()
                 .Where(line=>!Values.ContainsKey("theme")||!line.StartsWith("localSkin=",StringComparison.Ordinal))
-                .Where(line=>!Values.ContainsKey(line.Split('=')[0]))
-                .Concat(Values.Select(pair=>pair.Key+"="+pair.Value.ToString(CultureInfo.InvariantCulture))));
+                .Where(line=>!applied.ContainsKey(line.Split('=')[0]))
+                .Concat(applied.Select(pair=>pair.Key+"="+pair.Value.ToString(CultureInfo.InvariantCulture))));
             if(Skin.Length>0)settings.ResolveSkin(Skin,current.LocalSkin==null?current.WidgetTheme:current.LastBuiltin);
+            int blur;if(Values.TryGetValue("blur",out blur))settings.BlurStrength=blur;
             if(settings.LocalSkin!=null&&Values.ContainsKey("accent"))settings.Accent=Values["accent"];
             return settings;
         }
@@ -37,7 +39,7 @@ namespace JiGe {
         internal readonly bool CanWrite;
         internal static string[] AppearanceKeys={
             "theme","scale","opacity","pageSize","motion","hoverDelay","percent","hover","chargeEffect","dense",
-            "layout","accent","radius","blur","ringWidth","itemGap","iconStyle","sort","warningColors",
+            "layout","accent","radius","blur","ringWidth","itemGap","iconStyle","starIconStyle","sort","warningColors",
             "edgeHide","dockStyle","dockCount","dockTrigger","dockDelay","dockApproach","frostTint"
         };
         static JavaScriptSerializer Json() {
@@ -72,15 +74,15 @@ namespace JiGe {
             if(input==null || input.Keys.Any(k=>!AppearanceKeys.Contains(k))) return null;
             var added=new[]{"edgeHide","dockStyle","dockCount","dockTrigger","dockDelay","dockApproach"};
             var keys=new HashSet<string>(input.Keys,StringComparer.Ordinal);
-            keys.Remove("frostTint");
-            var previous=AppearanceKeys.Where(k=>k!="frostTint");
+            keys.Remove("frostTint");keys.Remove("starIconStyle");
+            var previous=AppearanceKeys.Where(k=>k!="frostTint"&&k!="starIconStyle");
             bool legacy=keys.SetEquals(previous.Except(added));
             if(!legacy && !keys.SetEquals(previous))return null;
             var defaults=Capture(new WidgetUiPreferences());
             var result=new Dictionary<string,int>(StringComparer.Ordinal);
             foreach(string key in AppearanceKeys) {
                 object raw;
-                if(!input.TryGetValue(key,out raw) && (key=="frostTint" || (legacy && added.Contains(key))))raw=defaults[key];
+                if(!input.TryGetValue(key,out raw) && (key=="frostTint"||key=="starIconStyle" || (legacy && added.Contains(key))))raw=defaults[key];
                 if(!(raw is int))return null;
                 result.Add(key,(int)raw);
             }
@@ -185,8 +187,8 @@ namespace JiGe {
             if(!NameOk(name) || !valid) return false;
             string skin=StringAt(data,"localSkin")??"";
             if(skin.Length>0&&!LocalThemes.ValidToken(skin))return false;
-            style=WidgetUiPreferences.Decode(fields.Select(f=>f.Key+"="+f.Value.ToString(CultureInfo.InvariantCulture)));
-            style.ResolveSkin(skin,0);
+            style=WidgetUiPreferences.Decode(fields.Select(f=>f.Key+"="+f.Value.ToString(CultureInfo.InvariantCulture)).Concat(skin.Length>0?new[]{"localSkin="+skin,"lastBuiltin=0"}:new string[0]));
+
             if(style.LocalSkin!=null)style.Accent=fields["accent"];
             return true;
         }

@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Drawing;
 using System.Linq;
 using System.Drawing.Drawing2D;
@@ -28,7 +28,7 @@ namespace JiGe {
                 if(ThemeCatalog.Adaptive(i))adaptiveThumbDark[i]=dark;
                 var backdropColor=Color.FromArgb(47,65,92);
                 var opts=new WidgetUiPreferences {WidgetTheme=i,Accent=ThemeCatalog.Accent(i),ShowPercent=true};
-                var layout=new WidgetUiLayout(2,1,true,true,opts.ItemGap,opts.WidgetTheme);
+                var layout=new WidgetUiLayout(2,1,true,true,opts.ItemGap,opts.LayoutTheme);
                 var samples=new WidgetTile[2];
                 for(int j=0;j<2;j++) {
                     var device=new WidgetDevice("theme-preview-"+j,"示例设备");device.Kind=j==0?"mouse":"keyboard";
