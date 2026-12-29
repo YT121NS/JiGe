@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -52,8 +52,7 @@ namespace JiGe {
                 }
                 // The original V4 right-edge peel remains unchanged; the end card uses
                 // the selected notification corner within the sandbox desktop.
-                float rx=Math.Max(10,loc.Left-14-334);
-                final=new RectangleF((corner==1||corner==3)?10:rx,(corner==2||corner==3)?background.Height-86-10:10,334,86);
+                DockSide selectedSide;final=NoticePlacement.AutoPosition(new Rectangle(0,0,background.Width,background.Height),loc,DockSide.Right,334,86,10,out selectedSide);
             }
             internal Bitmap Frame(float progress){
                 var frame=(Bitmap)background.Clone();try{using(var g=Graphics.FromImage(frame)){
@@ -126,7 +125,7 @@ namespace JiGe {
                 if(scene!=null)scene.Dispose();
                 int level=severityChoice.SelectedIndex+1;
                 int pct=level==2?options.Warning:level==3?options.Critical:options.Low;
-                scene=new NoticeReviewScene(Current(),options.Corner,pct,level);
+                scene=new NoticeReviewScene(Current(),0,pct,level);
             }
             internal void Refresh(){if(disposed)return;Stop();StopSound();Rebuild();Render(1);}
             internal void Play(){if(disposed)return;Stop();Rebuild();Render(0);clock.Restart();animation.Start();PreviewSound();}

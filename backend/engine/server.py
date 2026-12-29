@@ -1094,7 +1094,7 @@ class ExternalChargeSpikeGuard:
     def __init__(self):
         self._state = {}
 
-    def observe(self, device_id, entry, now_iso, wired=False):
+    def observe(self, device_id, entry, now_iso, wired=False, g98_charge_flag=None):
         if not device_id or not isinstance(entry, dict):
             return entry
         now_dt = _parse_iso_utc(now_iso)
@@ -1105,7 +1105,17 @@ class ExternalChargeSpikeGuard:
         disconnected = entry.get("connectionState") == "disconnected"
         current = entry.get("measurementState") == "current" and online and not disconnected and isinstance(pct, int)
         st = self._state.get(device_id)
-        if wired:
+        # G98 V2 reports the real charge nibble even at 100%; the provider
+        # normally normalizes charging=False at full, so use the raw flag only
+        # for a current, explicitly identified G98 V2 device reply.
+        exact_g98_discharge = (
+            current and entry.get("provider") == "mchose_by_keyboard"
+            and entry.get("name") == "MCHOSE G98 V2"
+            and entry.get("sourceQuality") == "device_reply"
+            and entry.get("fresh") is True and entry.get("approximate") is False
+            and g98_charge_flag is False
+        )
+        if wired or exact_g98_discharge:
             if current:
                 self._state[device_id] = {"pct": pct, "at": now_dt, "online": True, "spike": None}
             elif st:
@@ -1959,7 +1969,8 @@ class BatteryEngine:
             group[key] = normalise(status, previous, now)
             infos_for_group = self._inventory_groups.get(physical, ())
             group[key] = self._charge_spike_guard.observe(
-                key, group[key], now, wired=_is_wired_charging_entry(group[key], infos_for_group)
+                key, group[key], now, wired=_is_wired_charging_entry(group[key], infos_for_group),
+                g98_charge_flag=status.g98_charge_flag
             )
             if not self.read_dpi:
                 group[key]["dpi"] = None

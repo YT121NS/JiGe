@@ -63,7 +63,6 @@ namespace JiGe {
                 result.Critical=Clamp(get("critical",5),0,result.Warning-1);
                 result.Volume=Clamp(get("volume",55),0,100);
                 result.Seconds=Clamp(get("seconds",4),2,30);
-                result.Corner=Clamp(get("corner",0),0,3);
                 foreach(var r in rules) {
                     int low=Clamp(r.Value[1],3,100), warning=Clamp(r.Value[2],2,low-1);
                     result.Rules[r.Key]=new UiDeviceNotificationRule { Enabled=r.Value[0]==1,
@@ -82,7 +81,7 @@ namespace JiGe {
                     "version=1","enabled="+Flag(Enabled),"quiet="+Flag(DoNotDisturb),"sound="+Flag(Sound),
                     "gameUrgent="+Flag(UrgentPopupInGame),"gameSound="+Flag(GameSound),"low="+low,"warning="+warning,
                     "critical="+Clamp(Critical,0,warning-1),"volume="+Clamp(Volume,0,100),
-                    "seconds="+Clamp(Seconds,2,30),"corner="+Clamp(Corner,0,3),"autoGame="+Flag(AutoGame),
+                    "seconds="+Clamp(Seconds,2,30),"autoGame="+Flag(AutoGame),
                     "games="+String.Join(";",GameModeDetector.ParseGameProcesses(String.Join(";",GameProcesses??new string[0])))
                 };
                 foreach(var item in Rules.Where(p=>DeviceRuleKey.IsMatch(p.Key) && p.Value!=null).Take(64)) {

@@ -98,9 +98,11 @@ class MchoseByKeyboardProvider(H.BatteryHidProvider):
         self._attempts = {}  # (physical, path) -> (silent attempts, monotonic time of next allowed try)
         self._seen = set()
         self._key = None
+        self._g98_charge_flags = {}
 
     def poll(self):
         self._seen = set()
+        self._g98_charge_flags = {}
         result, diagnostics = [], []
         original = self.vid, self.pids
         try:
@@ -118,6 +120,9 @@ class MchoseByKeyboardProvider(H.BatteryHidProvider):
         for cache in (self._models, self._attempts):
             for key in [k for k in cache if k not in self._seen]:
                 del cache[key]
+        for status in result:
+            if status.name == "MCHOSE G98 V2":
+                status.g98_charge_flag = self._g98_charge_flags.get(status.physical_id)
         return result
 
     def _is_proven_by(self, item):
@@ -280,4 +285,10 @@ class MchoseByKeyboardProvider(H.BatteryHidProvider):
         self.charging_known = model is not False
         # Accept subscribed 0A notifications in this bounded post-4A window;
         # never use them as identity or open an unsolicited background reader.
-        return self._exchange(dev, make_request(), parse_reply if self.charging_known else parse_generic_reply)
+        def parse_with_power(reply):
+            parsed = parse_reply(reply)
+            if parsed is not None and model == "G98_V2" and info.get("physical_id"):
+                flags = reply[7] if len(reply) == 20 and reply[0] == 0x13 and reply[1] == 0x0A and reply[5] == 0x05 else _payload(reply, 0x4A)[1]
+                self._g98_charge_flags[info["physical_id"]] = bool(flags >> 4)
+            return parsed
+        return self._exchange(dev, make_request(), parse_with_power if self.charging_known else parse_generic_reply)

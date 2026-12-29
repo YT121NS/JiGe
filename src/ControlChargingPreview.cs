@@ -46,7 +46,8 @@ namespace JiGe {
             Action sync=delegate {
                 if(preview.IsDisposed)return;
                 timer.Stop();clock.Stop();elapsed=duration;play.Text="播放预览";
-                caption.Text=appearance.LayoutTheme==14?"原版一路花开 · 使用示例电量":descriptions[appearance.ChargeEffect?appearance.Motion:0];
+                int mode=appearance.ChargeEffect?appearance.Motion:0;
+                caption.Text=appearance.LayoutTheme==14?new[]{"静态充电标记","轻柔 · 花朵轻呼吸","标准 · 一路花开","活泼 · 花开与花瓣飞舞"}[mode]:descriptions[mode];
                 preview.Invalidate();
             };
             preview.Paint+=delegate(object sender,PaintEventArgs e) {

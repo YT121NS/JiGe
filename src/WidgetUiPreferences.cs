@@ -71,7 +71,7 @@ namespace JiGe {
         internal int StarIconStyle=-1;
         internal int EffectiveStarIconStyle {get{return StarIconStyle<0?2:StarIconStyle;}}
         internal bool RestoreOnExit=false, WindowClickThrough=false;
-        internal bool SnapEnabled=true,EdgeAutoHide=false;
+        internal bool SnapEnabled=true,EdgeAutoHide=true;
         internal int DockStyle=1,DockCount=3,DockTrigger=0,DockDelay=300,DockApproach=100;
         // -1 means this theme follows the shared common setting. Only 4/5
         // are per-theme overrides, never independent copies of common styles.
@@ -147,7 +147,7 @@ namespace JiGe {
             s.UseWarningColors=Parse(p,"warningColors",1,0,1)==1;
             s.RestoreOnExit=Parse(p,"restoreOnExit",0,0,1)==1;
             s.WindowClickThrough=Parse(p,"clickThrough",0,0,1)==1;
-            s.SnapEnabled=Parse(p,"snap",1,0,1)==1;s.EdgeAutoHide=Parse(p,"edgeHide",0,0,1)==1;
+            s.SnapEnabled=Parse(p,"snap",1,0,1)==1;s.EdgeAutoHide=Parse(p,"edgeHide",1,0,1)==1;
             s.DockStyle=Parse(p,"dockStyle",1,0,3);
             int oldGold=Parse(p,"blackGoldDockStyle",-1,-1,5),oldCasino=Parse(p,"casinoDockStyle",-1,-1,5);
             s.BlackGoldDockStyle=oldGold>=4?oldGold:-1;s.CasinoDockStyle=oldCasino>=4?oldCasino:-1;s.StarDockStyle=Parse(p,"starDockStyle",-1,-1,5);s.GardenDockStyle=Parse(p,"gardenDockStyle",6,6,8);

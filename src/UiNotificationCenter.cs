@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -16,7 +16,7 @@ namespace JiGe {
         internal bool Enabled=true, DoNotDisturb, Sound=true, UrgentPopupInGame;
         internal bool AutoGame=true, GameSound=true;
         internal string[] GameProcesses=new string[0];
-        internal int Low=20, Warning=10, Critical=5, Volume=55, Seconds=4, Corner=0;
+        internal int Low=20, Warning=10, Critical=5, Volume=55, Seconds=4;
         internal readonly Dictionary<string,UiDeviceNotificationRule> Rules=new Dictionary<string,UiDeviceNotificationRule>(StringComparer.Ordinal);
     }
     internal sealed class UiBatteryNotice {
@@ -118,6 +118,7 @@ namespace JiGe {
         readonly HashSet<string> detached=new HashSet<string>();
         readonly Func<Rectangle> area;
         readonly Func<UiBatteryNotice,NoticeVisualContext> visual;
+        readonly Func<NoticeVisualContext> position;
         readonly Func<Rectangle,Rectangle,Size,Bitmap> capture;
         Form current;
         internal Form CurrentWindow {get{return current;}}
@@ -125,7 +126,7 @@ namespace JiGe {
         SoundPlayer audio;
         MemoryStream wave;
         bool lastGame, disposed;
-        internal UiNotificationCenter(Func<Rectangle> workingArea=null,Func<UiBatteryNotice,NoticeVisualContext> visualContext=null,Func<Rectangle,Rectangle,Size,Bitmap> noticeCapture=null) { area=workingArea;visual=visualContext;capture=noticeCapture;
+        internal UiNotificationCenter(Func<Rectangle> workingArea=null,Func<UiBatteryNotice,NoticeVisualContext> visualContext=null,Func<Rectangle,Rectangle,Size,Bitmap> noticeCapture=null,Func<NoticeVisualContext> positionContext=null) { area=workingArea;visual=visualContext;capture=noticeCapture;position=positionContext;
             retry.Tick+=delegate{retry.Stop();ShowNext();};
         }
         internal void UpdateMode(DateTime nowUtc,UiNotificationOptions opts,bool gameMode) {
@@ -183,7 +184,7 @@ namespace JiGe {
                 if(!policy.Eligible(notice,options,lastGame)){
                     policy.Pending(notice,false);detached.Remove(key);continue;
                 }
-                if(notice.Level==0)current=new BatteryNoticeWindow(notice,ScreenArea(),options.Corner,options.Seconds);
+                if(notice.Level==0)current=new BatteryNoticeWindow(notice,ScreenArea(),position==null?null:position(),options.Seconds);
                 else {
                     // No stale popups. A new valid sample can still retry after expiry.
                     if(notice.Sample.TimeUtc<DateTime.UtcNow.AddMinutes(-3)){detached.Remove(key);continue;}
@@ -191,8 +192,8 @@ namespace JiGe {
                     if(visual!=null&&ctx==null){queue.Add(notice);continue;}
                     bool fallback=detached.Remove(key);
                     if(fallback && ctx!=null)ctx=new NoticeVisualContext{Ui=ctx.Ui,Work=ctx.Work,Scale=ctx.Scale,
-                        Kind=ctx.Kind,Id=ctx.Id,Animate=false,FallbackDark=ctx.FallbackDark};
-                    current=new LowBatteryNoticeWindow(notice,ctx,ScreenArea(),options.Corner,options.Seconds,lastGame,
+                        Kind=ctx.Kind,Id=ctx.Id,Animate=false,FallbackDark=ctx.FallbackDark,Dock=ctx.Dock,Side=ctx.Side};
+                    current=new LowBatteryNoticeWindow(notice,ctx,ScreenArea(),0,options.Seconds,lastGame,
                         minutes=>policy.Snooze(notice,DateTime.UtcNow,minutes),capture);
                     policy.Pending(notice,false);
                 }
@@ -243,14 +244,14 @@ namespace JiGe {
             readonly bool motion=SystemInformation.IsMenuAnimationEnabled && !SystemInformation.HighContrast;
             readonly Timer animation=new Timer { Interval=16 };
             readonly System.Diagnostics.Stopwatch elapsed=new System.Diagnostics.Stopwatch();
-            readonly int seconds, corner;
+            readonly int seconds;
             readonly Point target;
             readonly Color accent;
             readonly string headline, body;
             readonly Font headlineFont=new Font("Microsoft YaHei UI",12,FontStyle.Bold);
             readonly Font bodyFont=new Font("Microsoft YaHei UI",10);
-            internal BatteryNoticeWindow(UiBatteryNotice notice,Rectangle screen,int position,int timeout) {
-                corner=Math.Max(0,Math.Min(3,position)); seconds=Math.Max(2,Math.Min(30,timeout));
+            internal BatteryNoticeWindow(UiBatteryNotice notice,Rectangle screen,NoticeVisualContext pos,int timeout) {
+                if(pos!=null&&!pos.Work.IsEmpty)screen=pos.Work; seconds=Math.Max(2,Math.Min(30,timeout));
                 var sample=notice.Sample;
                 accent=Color.FromArgb(12,130,97);
                 headline="游戏模式已结束";
@@ -261,18 +262,16 @@ namespace JiGe {
                 ShowInTaskbar=false; FormBorderStyle=FormBorderStyle.None; TopMost=true;
                 BackColor=Color.FromArgb(252,253,253);
                 ClientSize=new Size(330,88);
-                bool left=corner==1 || corner==3, bottom=corner>=2;
-                target=new Point(left?screen.Left+16:screen.Right-Width-16,bottom?screen.Bottom-Height-16:screen.Top+16);
-                Location=motion?new Point(target.X+(left?-26:26),target.Y):target;
+                DockSide chosen;var noticeTarget=NoticePlacement.AutoPosition(screen,pos==null?Rectangle.Empty:pos.Dock,pos==null?DockSide.None:pos.Side,Width,Height,16,out chosen);
+                target=noticeTarget.Location; Location=target;
                 AccessibleName=headline+" "+body;
                 var close=ActionButton("关闭",274,11,43); close.Click+=delegate { Close(); }; Controls.Add(close);
 
                 animation.Tick+=delegate {
                     double t=elapsed.ElapsedMilliseconds;
                     if(motion) {
-                        var shift=SlideOffset((left?-26:26),t);
-                        var pos=new Point(Math.Max(screen.Left,Math.Min(screen.Right-Width,target.X+shift)),target.Y);
-                        if(Location!=pos) Location=pos;
+                        // Fade in place so the summary never slides across the widget.
+                        if(Location!=target)Location=target;
                         double appear=Math.Max(0,Math.Min(1,t/Duration));
                         double alpha=Math.Min(appear,Math.Max(0,Math.Min(1,(seconds*1000+2*Duration-t)/Duration)));
                         if(Math.Abs(Opacity-alpha)>.015) Opacity=alpha;
@@ -318,5 +317,6 @@ namespace JiGe {
         }
     }
 }
+
 
 

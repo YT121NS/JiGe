@@ -48,6 +48,7 @@ class DeviceStatus:
     level_unavailable: bool = False  # explicit reply invalidates any old percentage
     unconfirmed: bool = False    # the reported battery field still needs hardware validation
     family_probe: bool = False   # families: matched via probeVendorIds, not an exact devices row
+    g98_charge_flag: Optional[bool] = None  # exact G98 V2 raw BY charge-status nibble, not normalized 100% state
 
 
 class Provider:

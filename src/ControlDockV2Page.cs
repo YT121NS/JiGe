@@ -165,7 +165,7 @@ namespace JiGe {
             var approach=Number(card,settings.DockApproach,0,500,n=>save(v=>v.DockApproach=n/50*50),364,580,96);
             approach.Increment=50;approach.AccessibleName="靠近等待毫秒";
             reset.Click+=delegate {
-                save(v=>{v.EdgeAutoHide=false;v.ResetEffectiveDockStyle();v.DockCount=3;v.DockTrigger=0;v.DockDelay=300;v.DockApproach=100;
+                save(v=>{v.EdgeAutoHide=true;v.ResetEffectiveDockStyle();v.DockCount=3;v.DockTrigger=0;v.DockDelay=300;v.DockApproach=100;
                     v.DockPins=new string[3];v.DockFocus="";});
                 PaintPage(true);
             };

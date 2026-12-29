@@ -38,7 +38,7 @@ namespace JiGe {
    float z=GardenScale(width,ui.ShowPercent),fs=LabelScale(width,ui.ShowPercent);
    if(glyphs){
       var st=g.Save();g.ScaleTransform(z,z);
-      if(!audio&&valid){if(reliable)Ring(g,1,level,warning);else using(var rail=new SolidBrush(Color.FromArgb(215,Color.White)))using(var gray=new SolidBrush(Color.FromArgb(153,148,175))){Arc(g,rail,2.5f,100);Arc(g,gray,4.3f,level);}if(plugged&&ui.ChargeEffect&&ui.Motion>0&&power.Animating)Charge(g,level,(float)WidgetChargeWave.Phase(power.PhaseSeconds),2);}
+      if(!audio&&valid){if(reliable)Ring(g,1,level,warning);else using(var rail=new SolidBrush(Color.FromArgb(215,Color.White)))using(var gray=new SolidBrush(Color.FromArgb(153,148,175))){Arc(g,rail,2.5f,100);Arc(g,gray,4.3f,level);}if(plugged&&ui.ChargeEffect&&ui.Motion>0&&power.Animating)Charge(g,level,(float)WidgetChargeWave.Phase(power.PhaseSeconds),ui.Motion);}
       else {using(var pen=new Pen(Color.FromArgb(160,Color.White),2.5f))g.DrawEllipse(pen,-28,-28,56,56);}
       // Cached levels retain the same single ring geometry; the asterisk and muted arc distinguish stale data.
       g.ScaleTransform(fs/z,fs/z);

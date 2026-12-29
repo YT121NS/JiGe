@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -78,34 +78,34 @@ namespace JiGe{
   // Derive the emitting location from actual collapsed DockV2 geometry, not
   // from a fabricated common circular marker. Page selection is the production
   // DockV2.Select result and the notified identity is the actual selected slot.
-  internal static PointF NoticeModeAnchor(RectangleF rect,WidgetUiPreferences ui,DockV2Device[] selected,string id,out float ra){
+  internal static PointF NoticeModeAnchor(RectangleF rect,WidgetUiPreferences ui,DockV2Device[] selected,string id,out float ra,DockSide side=DockSide.Right){
    int mode=ui.EffectiveDockStyle;var size=rect.Size;int n=Math.Max(1,selected.Length),slot=Array.FindIndex(selected,d=>d.Id==id);
    if(slot<0)slot=0;
-   var target=DockV2.Target(mode,slot,n,size,DockSide.Right);PointF a;
+   var target=DockV2.Target(mode,slot,n,size,side);PointF a;
    if(mode==0){
     ra=2.15f;float shift=ThemeCatalog.Luxury(ui.WidgetTheme)?10:0;
-    a=new PointF(rect.Left+rect.Width/2,rect.Top+rect.Height/2-15+shift);
+    a=DockV2.Across(side)?new PointF(rect.Left+rect.Width/2-15+shift,rect.Top+rect.Height/2):new PointF(rect.Left+rect.Width/2,rect.Top+rect.Height/2-15+shift);
    }else if(mode==2){
     ra=4; a=new PointF(rect.Left+target.X,rect.Top+target.Y);
    }else if(mode==1){
     // Selected ring lane, not always top ring. Use the actual shell's half width,
     // so a middle device emits from its left-hand arc while its ring stays intact.
     ra=Math.Max(4,Math.Min(rect.Width,rect.Height)/2-.8f);
-    a=new PointF(rect.Left+rect.Width/2,rect.Top+target.Y);
+    a=new PointF(rect.Left+target.X,rect.Top+target.Y);
    }else if(mode==3){
     ra=Math.Min(20,rect.Height/2-.8f);
     a=new PointF(rect.Left+target.X,rect.Top+target.Y);
    }else{
-    var sp=SpecialEdgeCenter(size,DockSide.Right,mode,1);
-    if(mode==5){ra=19;a=new PointF(rect.Left+sp.X-9,rect.Top+sp.Y-6);}
+    var sp=SpecialEdgeCenter(size,side,mode,1);
+    if(mode==5){ra=19;a=new PointF(rect.Left+sp.X+(side==DockSide.Left?9:side==DockSide.Right?-9:0),rect.Top+sp.Y+(side==DockSide.Top?6:-6));}
     else if(ui.WidgetTheme==10){ra=7;a=new PointF(rect.Left+sp.X-10,rect.Top+sp.Y-4);}
     else{ra=19.5f;a=new PointF(rect.Left+sp.X,rect.Top+sp.Y);}
    }return a;
   }
-  static GraphicsPath NoticeModeSourceMask(RectangleF rect,WidgetUiPreferences ui,float ra){
+  static GraphicsPath NoticeModeSourceMask(RectangleF rect,WidgetUiPreferences ui,float ra,DockSide side){
    int mode=ui.EffectiveDockStyle;
    if(mode==4||mode==5){
-    var p=SpecialEdgeCenter(rect.Size,DockSide.Right,mode,1);p=new PointF(p.X+rect.X,p.Y+rect.Y);
+    var p=SpecialEdgeCenter(rect.Size,side,mode,1);p=new PointF(p.X+rect.X,p.Y+rect.Y);
     if(mode==5)return Rounded(p.X-28,p.Y-27,70,54,19);
     var result=new GraphicsPath();
     if(ui.WidgetTheme==12)result.AddEllipse(p.X-19.5f,p.Y-19.5f,39,39);
@@ -115,7 +115,7 @@ namespace JiGe{
    var d=new RectangleF(rect.X+.8f,rect.Y+.8f,rect.Width-1.6f,rect.Height-1.6f);
    return ThemeOutline(d,FrameRadius(d,Math.Min(rect.Width,rect.Height)/2),ui.WidgetTheme);
   }
-  static void DrawStarNotice(Graphics g,RectangleF final,RectangleF dockRect,float t,string kind,string name,int pct,int severity){
+  static void DrawStarNotice(Graphics g,RectangleF final,RectangleF dockRect,float t,string kind,string name,int pct,int severity,DockSide side){
    var r=Rectangle.Round(final);if(r.Width<20||r.Height<20)return;
    using(var card=new Bitmap(r.Width,r.Height,PixelFormat.Format32bppArgb)){
     using(var cg=Graphics.FromImage(card)){
@@ -132,25 +132,25 @@ namespace JiGe{
     int step=6;float q=NoticeSmooth(t);var origin=new PointF(dockRect.Left+r.Width/2, dockRect.Top+dockRect.Height/2);
     if(t>=.999f)g.DrawImageUnscaled(card,r.Location);
     else for(int y=0;y<r.Height;y+=step)for(int x=0;x<r.Width;x+=step){
-      int bw=Math.Min(step,r.Width-x),bh=Math.Min(step,r.Height-y);float age=q*1.25f-(r.Width-x)/(float)r.Width*.82f-(y/step%4)*.017f;
+      int bw=Math.Min(step,r.Width-x),bh=Math.Min(step,r.Height-y);float lane=side==DockSide.Left?x/(float)r.Width:side==DockSide.Top?y/(float)r.Height:side==DockSide.Bottom?(r.Height-y)/(float)r.Height:(r.Width-x)/(float)r.Width;float age=q*1.25f-lane*.82f-(y/step%4)*.017f;
       if(age>.095f)g.DrawImage(card,new Rectangle(r.X+x,r.Y+y,bw,bh),new Rectangle(x,y,bw,bh),GraphicsUnit.Pixel);
       else if(age>=0&&card.GetPixel(Math.Min(r.Width-1,x+bw/2),Math.Min(r.Height-1,y+bh/2)).A>0){int z=age<.035f?2:4;StarSkin.F(g,(x/step+y/step)%2==0?StarSkin.Cyan:StarSkin.Pink,r.X+x,r.Y+y,Math.Min(z,bw),Math.Min(z,bh));}
     }g.Restore(save);
    }
   }
-  internal static void DrawNoticeModeB(Graphics g,Image backdrop,RectangleF final,RectangleF dockRect,DockV2Device[] selected,string id,float t,WidgetUiPreferences ui,bool dark,string kind,string name,int pct,int severity,Bitmap gardenCard=null){
+  internal static void DrawNoticeModeB(Graphics g,Image backdrop,RectangleF final,RectangleF dockRect,DockV2Device[] selected,string id,float t,WidgetUiPreferences ui,bool dark,string kind,string name,int pct,int severity,Bitmap gardenCard=null,DockSide side=DockSide.Right){
    if(t<=0)return;t=Math.Min(1,t);
    if(GardenLowBatterySkin.Applies(ui)){
     if(gardenCard!=null)GardenLowBatterySkin.Draw(g,gardenCard,final,t);else using(var transient=GardenLowBatterySkin.Card(ui,kind,name,pct,severity))GardenLowBatterySkin.Draw(g,transient,final,t);return;
    }
-   if(ui.WidgetTheme==13){DrawStarNotice(g,final,dockRect,t,kind,name,pct,severity);return;}
+   if(ui.WidgetTheme==13){DrawStarNotice(g,final,dockRect,t,kind,name,pct,severity,side);return;}
    var ink=ThemeCatalog.Foreground(ui,dark?Color.White:Color.FromArgb(29,47,65));
    // The original dock cap is the source of the new round lobe. Its own texture
    // and glyph continue to be painted independently, unchanged, over the join.
-   float ra;var origin=NoticeModeAnchor(dockRect,ui,selected,id,out ra);
-   float detach=.40f,angle=-2.61f;
+   float ra;var origin=NoticeModeAnchor(dockRect,ui,selected,id,out ra,side);
+   float detach=.40f,angle=(float)Math.Atan2(final.Top+final.Height/2-origin.Y,final.Left+final.Width/2-origin.X);
    float birth=NoticeSmooth(t/.30f),rb=DockV2.Mix(Math.Max(.65f,Math.Min(3.2f,ra*.65f)),21.5f,birth);
-   float endDistance=ra+41;float distance=DockV2.Mix(ra*.52f,endDistance,NoticeSmooth(t/detach));
+   float endDistance=Math.Min(ra+41,(float)Math.Sqrt(Math.Pow(final.Left+final.Width/2-origin.X,2)+Math.Pow(final.Top+final.Height/2-origin.Y,2)));float distance=DockV2.Mix(ra*.52f,endDistance,NoticeSmooth(t/detach));
    var endBubble=CirclePoint(origin,endDistance,angle);
    var bubble=t<detach?CirclePoint(origin,distance,angle):endBubble;
    float spread=NoticeSmooth((t-detach)/(.96f-detach));
@@ -164,7 +164,7 @@ namespace JiGe{
     float relax=1-NoticeSmooth((t-.27f)/.13f);
     if(distance+rb<=ra+.30f)return;
     using(var fused=PeelFusion(origin,ra,bubble,rb,relax)){
-     using(var actual=NoticeModeSourceMask(dockRect,ui,ra))
+     using(var actual=NoticeModeSourceMask(dockRect,ui,ra,side))
        PaintMaskedFusion(g,backdrop,fused,actual,fused.GetBounds(),Math.Min(ra,rb),ui,ink,dark,t);
     }return;
    }

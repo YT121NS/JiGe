@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Drawing;
@@ -79,7 +79,7 @@ namespace JiGe {
         }
         void StartWidgetUi() {
             ReloadNotificationOptions();
-            uiNotifications=new UiNotificationCenter(()=>UiWorkingArea(),NoticeVisual);
+            uiNotifications=new UiNotificationCenter(()=>UiWorkingArea(),NoticeVisual,null,NoticePosition);
             SetUiStyles();
             RegisterWidgetHotkeys();
             ReadSystemMotion();

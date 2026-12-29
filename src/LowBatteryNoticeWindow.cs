@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
@@ -9,6 +9,7 @@ using System.Windows.Forms;
 namespace JiGe{
  internal sealed class NoticeVisualContext{
   internal Rectangle Work,Dock;
+  internal DockSide Side=DockSide.None;
   internal WidgetUiPreferences Ui;
   internal DockV2Device[] Selected=new DockV2Device[0];
   internal string Id,Kind="mouse";
@@ -21,18 +22,45 @@ namespace JiGe{
   internal RectangleF LogicalFinal,LogicalDock;
   internal float Scale;
   internal bool Attached;
-  internal static NoticePlacement Build(Rectangle work,Rectangle dock,float requested,int corner,bool attach){
+  internal static DockSide Inferred(Rectangle work,Rectangle a){
+   if(a.IsEmpty)return DockSide.None;
+   int[] dist={a.Left-work.Left,work.Right-a.Right,a.Top-work.Top,work.Bottom-a.Bottom};
+   // When diagonally near a corner, favor the lateral inward/upward placement.
+   if(dist[1]<=dist[3]+24 && dist[1]<work.Width/4 && dist[3]<work.Height/3)return DockSide.Right;
+   if(dist[0]<=dist[3]+24 && dist[0]<work.Width/4 && dist[3]<work.Height/3)return DockSide.Left;
+   int k=0;for(int i=1;i<4;i++)if(dist[i]<dist[k])k=i;return (DockSide)k;
+  }
+  static int Clamp(int x,int lo,int hi){return Math.Max(lo,Math.Min(hi,x));}
+  static Rectangle Candidate(Rectangle safe,Rectangle a,DockSide side,int w,int h,int pad){
+   int cx=a.Left+a.Width/2,cy=a.Top+a.Height/2;
+   int x=side==DockSide.Right?a.Left-w-pad:side==DockSide.Left?a.Right+pad:cx-w/2;
+   int y=side==DockSide.Top?a.Bottom+pad:side==DockSide.Bottom?a.Top-h-pad:cy-h-(pad/2);
+   return new Rectangle(Clamp(x,safe.Left,safe.Right-w),Clamp(y,safe.Top,safe.Bottom-h),w,h);
+  }
+  internal static Rectangle AutoPosition(Rectangle work,Rectangle anchor,DockSide side,int w,int h,int pad,out DockSide chosen){
+   int inset=Math.Max(0,Math.Min(pad,Math.Min((work.Width-w)/2,(work.Height-h)/2)));
+   var safe=Rectangle.Inflate(work,-inset,-inset);w=Math.Max(1,Math.Min(w,safe.Width));h=Math.Max(1,Math.Min(h,safe.Height));
+   var a=Rectangle.Intersect(work,anchor);chosen=DockSide.None;
+   if(a.IsEmpty)return new Rectangle(safe.Right-w,safe.Top,w,h);
+   if(side==DockSide.None)side=Inferred(work,a);
+   var dirs=new[]{side,DockSide.Right,DockSide.Left,DockSide.Bottom,DockSide.Top}.Distinct();
+   Rectangle best=Rectangle.Empty;long minOverlap=long.MaxValue;
+   foreach(var d in dirs){var r=Candidate(safe,a,d,w,h,pad);var ov=Rectangle.Intersect(r,a);long area=(long)ov.Width*ov.Height;if(area<minOverlap){minOverlap=area;best=r;chosen=d;}if(area==0)return r;}
+   return best;
+  }
+  internal static NoticePlacement Build(Rectangle work,Rectangle dock,float requested,DockSide side,bool attach){
    if(work.Width<10||work.Height<10)throw new ArgumentException("invalid notice work area");
-   float z=Math.Max(.35f,Math.Min(2f,requested));
-   z=Math.Min(z,Math.Min((work.Width-4)/334f,(work.Height-4)/86f));
-   z=Math.Max(.025f,z);int w=Math.Max(1,(int)Math.Round(334*z)),h=Math.Max(1,(int)Math.Round(86*z));int pad=Math.Max(2,(int)Math.Round(12*z));
-   bool fit=attach&&work.Contains(dock)&&Math.Abs(z-requested)<.015f&&dock.Left-w-pad>=work.Left+2&&dock.Top>=work.Top+Math.Max(4,(int)(55*z));
-   int x,y;
-   if(fit){x=dock.Left-w-pad;y=(int)Math.Round(dock.Top+dock.Height/2f-94*z);}
-   else{x=(corner==1||corner==3)?work.Left+pad:work.Right-w-pad;y=corner>=2?work.Bottom-h-pad:work.Top+pad;}
-   x=Math.Max(work.Left,Math.Min(work.Right-w,x));y=Math.Max(work.Top,Math.Min(work.Bottom-h,y));
-   var final=new Rectangle(x,y,w,h);Rectangle frame=final;
-   if(fit)frame=Rectangle.Union(final,dock);
+   float z=Math.Max(.35f,Math.Min(2f,requested));z=Math.Max(.025f,Math.Min(z,Math.Min((work.Width-4)/334f,(work.Height-4)/86f)));
+   var a=Rectangle.Intersect(work,dock);Rectangle final=Rectangle.Empty;DockSide chosen=DockSide.None;
+   // First preserve requested scale and preferred side, then search alternatives, then shrink only when needed.
+   for(int trial=0;trial<20;trial++){
+    int w=Math.Max(1,(int)Math.Round(334*z)),h=Math.Max(1,(int)Math.Round(86*z)),pad=Math.Max(2,(int)Math.Round(12*z));
+    final=AutoPosition(work,a,side,w,h,pad,out chosen);
+    if(a.IsEmpty||!final.IntersectsWith(a)||z<=.08f)break;
+    z=Math.Max(.025f,z*.84f);
+   }
+   bool fit=attach&&!a.IsEmpty&&work.Contains(dock)&&Math.Abs(z-requested)<.015f&&!final.IntersectsWith(a)&&side!=DockSide.None;
+   Rectangle frame=fit?Rectangle.Union(final,dock):final;
    int margin=Math.Max(3,(int)Math.Ceiling(6*z));frame.Inflate(margin,margin);frame=Rectangle.Intersect(frame,work);
    var local=new RectangleF((final.X-frame.X)/z,(final.Y-frame.Y)/z,334,86);
    var localDock=fit?new RectangleF((dock.X-frame.X)/z,(dock.Y-frame.Y)/z,dock.Width/z,dock.Height/z):new RectangleF(local.Right+12,local.Bottom+12,48,50);
@@ -65,7 +93,7 @@ namespace JiGe{
    if(this.context.Selected==null)this.context.Selected=new DockV2Device[0];
    if(this.context.Work.Width>0&&this.context.Work.Height>0)work=this.context.Work;
    animate=!game&&this.context.Animate&&SystemInformation.IsMenuAnimationEnabled&&!SystemInformation.HighContrast;
-   layout=NoticePlacement.Build(work,this.context.Dock,this.context.Scale,corner,animate&&this.context.Attach);
+   layout=NoticePlacement.Build(work,this.context.Dock,this.context.Scale,this.context.Side,animate&&this.context.Attach);
    hold=Math.Max(2,Math.Min(30,seconds))*1000;
    StartPosition=FormStartPosition.Manual;FormBorderStyle=FormBorderStyle.None;ShowInTaskbar=false;TopMost=true;AutoScaleMode=AutoScaleMode.None;
    Bounds=layout.Frame;AccessibleName=notice.Sample.Name+" "+notice.Sample.Percent+"% 电量提醒";
@@ -99,7 +127,7 @@ namespace JiGe{
       g.CompositingMode=CompositingMode.SourceCopy;g.Clear(Color.Transparent);g.CompositingMode=CompositingMode.SourceOver;
       g.SmoothingMode=SmoothingMode.AntiAlias;g.InterpolationMode=InterpolationMode.HighQualityBicubic;g.TextRenderingHint=TextRenderingHint.AntiAliasGridFit;
       g.ScaleTransform(layout.Scale,layout.Scale);
-      WidgetArt.DrawNoticeModeB(g,backdrop,layout.LogicalFinal,layout.LogicalDock,context.Selected,context.Id,t,context.Ui,dark,context.Kind,notice.Sample.Name,notice.Sample.Percent,notice.Level,gardenCard);
+      WidgetArt.DrawNoticeModeB(g,backdrop,layout.LogicalFinal,layout.LogicalDock,context.Selected,context.Id,t,context.Ui,dark,context.Kind,notice.Sample.Name,notice.Sample.Percent,notice.Level,gardenCard,context.Side==DockSide.None?DockSide.Right:context.Side);
       g.Flush(FlushIntention.Sync);
   }
   void TickFrame(){
@@ -135,21 +163,27 @@ namespace JiGe{
    noticePresentedDock=chosen.Select(d=>new DockV2Device{Id=d.Id,Kind=d.Kind,Percent=d.Percent,Audio=d.Audio,Cached=d.Cached,GlobalIndex=d.GlobalIndex}).ToArray();
    noticePresentedTheme=ui.WidgetTheme;noticePresentedStyle=ui.EffectiveDockStyle;noticePresentedRect=rect;
   }
+  NoticeVisualContext NoticePosition(){
+   var work=UiWorkingArea();Rectangle mark=dockCollapsed&&!dockFrame.IsEmpty?dockFrame:Bounds;
+   // Use the actual window's monitor including negative-origin secondary displays.
+   if(!mark.IsEmpty)work=Screen.FromRectangle(mark).WorkingArea;
+   return new NoticeVisualContext{Work=work,Dock=Rectangle.Intersect(work,mark),Side=dockCollapsed?dockSide:DockSide.None,Scale=Zoom,Animate=MotionAllowed};
+  }
   NoticeVisualContext NoticeVisual(UiBatteryNotice notice){
    var actual=devices.FirstOrDefault(d=>UiBatterySample.KeyFor(d.Id)==notice.Sample.DeviceKey);
    var latest=actual==null?null:UiBatterySample.From(actual,DateTime.UtcNow);
    if(latest==null||latest.Charging==true||latest.Percent!=notice.Sample.Percent)return null;
-   var r=new NoticeVisualContext{Ui=WidgetUiPreferences.Decode(ui.Encode()),Work=UiWorkingArea(),Scale=Zoom,Animate=MotionAllowed,Kind=actual==null?"mouse":actual.Kind,
-     Id=actual==null?"":actual.Id,FallbackDark=desktopGlass.Foreground.IsEmpty||desktopGlass.Foreground.R>128};
-   if(gameActive||actual==null||!Visible||!DockEligible()||dockSide!=DockSide.Right||!dockCollapsed||dockMotion.Running||dockDPrevious!=null||noticePresentedRect!=dockFrame||noticePresentedRect.IsEmpty||
+   var r=NoticePosition();r.Ui=WidgetUiPreferences.Decode(ui.Encode());r.Kind=actual==null?"mouse":actual.Kind;
+   r.Id=actual==null?"":actual.Id;r.FallbackDark=desktopGlass.Foreground.IsEmpty||desktopGlass.Foreground.R>128;
+   if(gameActive||actual==null||!Visible||!DockEligible()||dockSide==DockSide.None||!dockCollapsed||dockMotion.Running||dockDPrevious!=null||noticePresentedRect!=dockFrame||noticePresentedRect.IsEmpty||
       noticePresentedTheme!=ui.WidgetTheme||noticePresentedStyle!=ui.EffectiveDockStyle)return r;
    int style=ui.EffectiveDockStyle;bool found=noticePresentedDock.Any(d=>d.Id==actual.Id);
    // An unshown device may emit from an aggregate emblem/light trace, never
    // from some other device's specific battery ring/dot or pinned low-priority slot.
-   if(!found&&style!=0&&style!=4&&style!=5)return r;
+   if(!found&&style!=0&&style!=4&&style!=5&&!(style>=6&&style<=8))return r;
    r.Attach=true;r.Dock=noticePresentedRect;r.Work=Screen.FromRectangle(r.Dock).WorkingArea;r.Selected=noticePresentedDock;
-   var original=r.Dock;var theme=ui.WidgetTheme;
-   r.StillAttached=()=>!closing&&!gameActive&&Visible&&dockCollapsed&&!dockMotion.Running&&dockSide==DockSide.Right&&dockFrame==original&&ui.WidgetTheme==theme&&ui.EffectiveDockStyle==style;
+   var original=r.Dock;var theme=ui.WidgetTheme;var originalSide=dockSide;r.Side=originalSide;
+   r.StillAttached=()=>!closing&&!gameActive&&Visible&&dockCollapsed&&!dockMotion.Running&&dockSide==originalSide&&dockFrame==original&&ui.WidgetTheme==theme&&ui.EffectiveDockStyle==style;
    return r;
   }
  }

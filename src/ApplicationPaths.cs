@@ -28,6 +28,32 @@ namespace JiGe {
                     Directory.CreateDirectory(DataDirectory);File.Copy(existing,current,false);
                 }
             }catch(IOException){}catch(UnauthorizedAccessException){}catch(System.Security.SecurityException){}
+            SeedLocalDeviceProfiles(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"JiGe"),DataDirectory);
+        }
+        // Isolated builds inherit only existing, local receiver approvals. Never bypass the
+        // exact hardware fingerprint checks, import an approval from another PC, or overwrite
+        // an approval already recorded in the independent profile.
+        internal static void SeedLocalDeviceProfiles(string source,string destination) {
+            foreach(var name in new[]{"rainy75-0102-auto.txt","rainy75.receiver","f1-1ea7.receiver"}) {
+                try {
+                    var file=new FileInfo(Path.Combine(source,name));
+                    var target=Path.Combine(destination,name);
+                    if(!file.Exists || file.Length>96 || File.Exists(target))continue;
+                    string value=File.ReadAllText(file.FullName).Trim();
+                    if(value.Length!=44 || Convert.FromBase64String(value).Length!=32)continue;
+                    Directory.CreateDirectory(destination);
+                    File.Copy(file.FullName,target,false);
+                }catch(FormatException){}catch(IOException){}catch(UnauthorizedAccessException){}catch(System.Security.SecurityException){}
+            }
+            // Historical wired measurement remains a cache; its existing parser validates
+            // age, numeric range and timestamp, and the device route still requires identity.
+            try {
+                var sourceFile=new FileInfo(Path.Combine(source,"rainy75-last-wired.txt"));
+                var target=Path.Combine(destination,"rainy75-last-wired.txt");
+                if(File.Exists(Path.Combine(destination,"rainy75.receiver")) && sourceFile.Exists && sourceFile.Length<=128 && !File.Exists(target)){
+                    Directory.CreateDirectory(destination);File.Copy(sourceFile.FullName,target,false);
+                }
+            }catch(IOException){}catch(UnauthorizedAccessException){}catch(System.Security.SecurityException){}
         }
         // Don't run both widget generations against the same real peripherals.
         internal static bool OtherWidgetRunning(){

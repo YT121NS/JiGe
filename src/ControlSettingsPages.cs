@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.IO;
@@ -176,9 +176,13 @@ namespace JiGe {
             top.Resize+=delegate {size();}; size();
 
             var gallery=RenderThemeGallery(435,settings);
-            Label denseHelp=null;
+            Label denseHelp=null; CheckBox denseToggle=null;
             syncDenseHelp=delegate {
-                if(denseHelp==null)return;
+                if(denseHelp==null||denseToggle==null)return;
+                bool garden=settings.LayoutTheme==14;
+                denseToggle.Enabled=!garden;
+                denseToggle.Checked=!garden&&settings.Dense;
+                if(garden){denseHelp.Text="当前主题固定间距。";return;}
                 var regular=new WidgetUiLayout(4,settings.Layout,false,settings.ShowPercent,settings.ItemGap,settings.LayoutTheme);
                 var dense=new WidgetUiLayout(4,settings.Layout,true,settings.ShowPercent,settings.ItemGap,settings.LayoutTheme);
                 bool horizontal=dense.Pitch<regular.Pitch, vertical=dense.RowSpacing<regular.RowSpacing;
@@ -206,7 +210,7 @@ namespace JiGe {
             Label scaleSuffix,opacitySuffix;
             scaleField=AppearanceSlider(options,settings.Scale,50,200,104,120,138,n=>{settings.Scale=n;preview.Invalidate();},save,out scaleSuffix);
             opacityField=AppearanceSlider(options,settings.Opacity,45,100,360,120,138,n=>{settings.Opacity=n;preview.Invalidate();},save,out opacitySuffix);
-            var denseToggle=Toggle(options,"紧凑间距",settings.Dense,b=>{settings.Dense=b;save();},280,72,200);
+            denseToggle=Toggle(options,"紧凑间距",settings.LayoutTheme!=14&&settings.Dense,b=>{if(settings.LayoutTheme!=14&&settings.Dense!=b){settings.Dense=b;save();}},280,72,200);
             denseHelp=Label("",small,true); denseHelp.AutoEllipsis=false; Place(options,denseHelp,280,103,210,28);
             denseHelp.AccessibleName="紧凑间距适用说明"; syncDenseHelp();
             tips.SetToolTip(denseToggle,"青瓷远山、黑冰糖、赌桌绿横向设有最小间距；两款奢华主题纵排也保留装饰空间。调整卡片间距后，紧凑间距的效果可能变化。");
@@ -303,29 +307,24 @@ namespace JiGe {
             };
             threshold.Resize+=delegate{fitThreshold();};fitThreshold();
 
-            var presentation=Card(332,208); CardText(presentation,"提醒样式","位置、停留时间与提示音。");
-            var cornerLabel=Label("提醒位置",normal);
+            var presentation=Card(332,208); CardText(presentation,"提醒样式","自动避让组件与屏幕边缘，停留时间与提示音可调。");
             var secondsLabel=Label("停留秒数",normal);
             var volumeLabel=Label("音量 %",normal);
-            Place(presentation,cornerLabel,24,72,96,36);
-            var corner=Choice(presentation,new[]{"右上角","左上角","右下角","左下角"},options.Corner,n=>{options.Corner=n;apply();},128,72,144);
-            corner.FieldName=corner.AccessibleName="提醒位置";
-            Place(presentation,secondsLabel,24,116,96,36);
-            var seconds=Number(presentation,options.Seconds,2,15,n=>{options.Seconds=n;apply();},128,116,144);
+            Place(presentation,secondsLabel,24,72,96,36);
+            var seconds=Number(presentation,options.Seconds,2,15,n=>{options.Seconds=n;apply();},128,72,144);
             seconds.AccessibleName="提醒停留秒数";
-            Place(presentation,volumeLabel,24,160,96,36);
-            var volume=Number(presentation,options.Volume,0,100,n=>{options.Volume=n;apply();},128,160,144);
+            Place(presentation,volumeLabel,24,116,96,36);
+            var volume=Number(presentation,options.Volume,0,100,n=>{options.Volume=n;apply();},128,116,144);
             volume.AccessibleName="提醒音量";
-            var preview=Button("试听",false); Place(presentation,preview,288,160,104,36);motionPreview=new NoticePreviewController(this,options);presentation.Controls.Add(motionPreview.View);Panel game=null;bool fittingNotice=false;
+            var preview=Button("试听",false); Place(presentation,preview,288,116,104,36);motionPreview=new NoticePreviewController(this,options);presentation.Controls.Add(motionPreview.View);Panel game=null;bool fittingNotice=false;
             Action fitPresentation=delegate {
                 if(fittingNotice)return;fittingNotice=true;try{int max=CompactSettingsWidth(presentation);
                 int fieldWidth=Math.Min(P(144),Math.Max(P(84),max-P(280)));
-                corner.SetBounds(P(128),P(75),fieldWidth,P(30));
-                seconds.SetBounds(P(128),P(117),fieldWidth,P(34));
-                volume.SetBounds(P(128),P(161),fieldWidth,P(34));
+                seconds.SetBounds(P(128),P(73),fieldWidth,P(34));
+                volume.SetBounds(P(128),P(117),fieldWidth,P(34));
                 int buttonLeft=volume.Right+P(16);
-                preview.SetBounds(buttonLeft,P(160),Math.Min(P(104),Math.Max(P(72),max-P(24)-buttonLeft)),P(36));
-                int previewLeft=Math.Max(P(412),preview.Right+P(16));bool beside=presentation.Width-previewLeft-P(20)>=P(276);int logicalHeight=beside?208:416; foreach(Label noticeHelp in presentation.Controls.OfType<Label>().Where(l=>l.Text=="位置、停留时间与提示音。"))noticeHelp.Width=Math.Max(1,(beside?previewLeft-P(16):presentation.Width-P(20))-noticeHelp.Left);
+                preview.SetBounds(buttonLeft,P(116),Math.Min(P(104),Math.Max(P(72),max-P(24)-buttonLeft)),P(36));
+                int previewLeft=Math.Max(P(412),preview.Right+P(16));bool beside=presentation.Width-previewLeft-P(20)>=P(276);int logicalHeight=beside?208:416; foreach(Label noticeHelp in presentation.Controls.OfType<Label>().Where(l=>l.Text=="自动避让组件与屏幕边缘，停留时间与提示音可调。"))noticeHelp.Width=Math.Max(1,(beside?previewLeft-P(16):presentation.Width-P(20))-noticeHelp.Left);
                 if(beside)motionPreview.View.SetBounds(previewLeft,P(48),Math.Max(1,presentation.Width-previewLeft-P(20)),P(148));else motionPreview.View.SetBounds(P(24),P(212),Math.Max(1,presentation.Width-P(48)),P(192));
                 if(presentation.Height!=P(logicalHeight))presentation.Height=P(logicalHeight);if(game!=null){game.Tag=332+logicalHeight+12;game.Top=P((int)game.Tag)-ContentPosition();ArrangeContentScroll();}
                 }finally{fittingNotice=false;}
